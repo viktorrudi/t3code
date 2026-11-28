@@ -112,7 +112,7 @@ struct DraftView: View {
                         if !canSend { Text("Draft kept. Sending needs a connected environment with write access and no pending request.").font(.footnote).foregroundStyle(.orange) }
                         Button(sendLabel) { Task { await send() } }.tint(.green).disabled(!canSend || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy || recorder.recording)
                         Button("Re-record", systemImage: "mic") { beginVoice() }.disabled(busy)
-                        Button("Discard draft", role: .destructive) { recorder.discard(); store.clearDraft(key); dismiss() }.disabled(busy)
+                        Button("Discard draft", role: .destructive) { recorder.discard(); draft = Draft(); store.clearDraft(key); dismiss() }.disabled(busy)
                     }
                 }.padding(.horizontal, 8)
             }.navigationTitle(route == nil ? "New chat" : "Reply")

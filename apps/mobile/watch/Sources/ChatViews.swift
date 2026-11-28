@@ -226,7 +226,7 @@ struct NewChatView: View {
             List {
                 if let project {
                     Text("\(project.title)\n\(project.environment)\n\(project.model)").fixedSize(horizontal: false, vertical: true)
-                    if !project.canCreate { Text("Configure project defaults on iPhone, or reconnect this environment.").foregroundStyle(.orange) }
+                    if !project.canCreate { Text("To start chats here, set a default model and Local new-chat mode in this project's settings on the Mac.").foregroundStyle(.orange) }
                     Button("Speak", systemImage: "mic.fill") { speak = true; draft = true }.disabled(!project.canCreate)
                     Button("Type", systemImage: "keyboard") { speak = false; draft = true }
                     Button("Change project") { self.project = nil }

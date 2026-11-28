@@ -380,21 +380,28 @@ async function main() {
         const projects = environments.flatMap((e) =>
           e.projects
             .filter((p) => !p.archivedAt && grant.projects[e.config.environmentId]?.includes(p.id))
-            .map((p) => ({
-              id: `${e.config.environmentId}:${p.id}`,
-              environmentId: e.config.environmentId,
-              projectId: p.id,
-              title: p.title,
-              environment: e.config.name,
-              model: p.defaultModelSelection
-                ? String(p.defaultModelSelection.model)
-                : "Choose defaults on iPhone",
-              canCreate:
-                grant.operate &&
-                !!e.connection &&
-                !!p.defaultModelSelection &&
-                (p.defaultThreadEnvMode ?? e.server?.settings.defaultThreadEnvMode) === "local",
-            })),
+            .map((p) => {
+              const defaults = e.server
+                ? resolveProjectSettings(e.server.settings, p.id, p).settings
+                : undefined;
+              const model = defaults?.defaultModelSelection;
+              const local = defaults?.defaultThreadEnvMode === "local";
+              return {
+                id: `${e.config.environmentId}:${p.id}`,
+                environmentId: e.config.environmentId,
+                projectId: p.id,
+                title: p.title,
+                environment: e.config.name,
+                model: !defaults
+                  ? "Defaults unavailable"
+                  : !model
+                    ? "No default model"
+                    : local
+                      ? String(model.model)
+                      : `${String(model.model)} · new chats use worktrees`,
+                canCreate: grant.operate && !!e.connection && !!model && local,
+              };
+            }),
         );
         return {
           ...page(
@@ -561,7 +568,7 @@ async function main() {
           if (!defaults.defaultModelSelection || defaults.defaultThreadEnvMode !== "local")
             throw new WatchError(
               409,
-              "Configure project defaults on iPhone. Worktree launch needs an explicit supported base.",
+              "Set a default model and Local new-chat mode in this project's settings on the Mac.",
             );
           if (!body.text?.trim()) throw new WatchError(400, "Draft is empty.");
           const result = await connection.launch({
@@ -590,6 +597,7 @@ async function main() {
           await connection.dispatch({
             type: "message.dispatch",
             commandId,
+            createdBy: "user",
             threadId,
             messageId: `watch-${commandId}`,
             text: body.text,
@@ -712,6 +720,8 @@ async function main() {
         res.writeHead(200).end(JSON.stringify(value));
       })
       .catch((error: unknown) => {
+        if (!(error instanceof WatchError))
+          console.error(`Watch ${req.method} ${req.url?.split("?")[0]} failed:`, error);
         if (!res.headersSent) res.writeHead(error instanceof WatchError ? error.status : 502);
         res.end(
           JSON.stringify({
