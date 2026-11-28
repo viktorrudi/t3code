@@ -34,11 +34,12 @@ function settings({ bundleId, version, buildNumber, teamId }) {
   };
 }
 const contents = (value) => JSON.stringify({ ...value, info: { author: "xcode", version: 1 } });
-function copySources(destination, iconPath) {
+function copySources(destination) {
   const icon = path.join(destination, "Assets.xcassets", "AppIcon.appiconset");
   fs.mkdirSync(icon, { recursive: true });
   fs.writeFileSync(path.join(destination, "Assets.xcassets", "Contents.json"), contents({}));
-  fs.copyFileSync(iconPath, path.join(icon, "AppIcon.png"));
+  // App Store Connect rejects Watch icons with an alpha channel, so this copy is flattened.
+  fs.copyFileSync(path.join(__dirname, "AppIcon.png"), path.join(icon, "AppIcon.png"));
   fs.writeFileSync(
     path.join(icon, "Contents.json"),
     contents({
