@@ -138,6 +138,7 @@ struct ConversationView: View {
     @State private var busy = false
     @State private var historyLoaded = false
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(conversation?.row.title ?? route.title).font(.headline).fixedSize(horizontal: false, vertical: true)
@@ -156,7 +157,10 @@ struct ConversationView: View {
                     Text(c.row.stateLabel).font(.footnote).foregroundStyle(.secondary)
                     if !c.row.canWrite { Text("You can keep a draft. Sending requires a connected environment and write access.").font(.footnote) }
                 } else if failure == nil { ProgressView("Opening on \(route.environmentId)") }
+                Color.clear.frame(height: 1).id("bottom")
             }.padding(.horizontal, 8)
+        }
+        .onChange(of: conversation?.messages.last?.id, initial: true) { _, last in if last != nil { proxy.scrollTo("bottom", anchor: .bottom) } }
         }
         .navigationTitle("Chat")
         .toolbar {
@@ -191,7 +195,7 @@ struct ConversationView: View {
             if let data = try? JSONEncoder().encode(result) { UserDefaults.standard.set(data, forKey: "watch.chat.\(route.key)") }
             UserDefaults.standard.removeObject(forKey: "watch.pendingRoute")
         } catch {
-            guard store.api.setup == setup, !Task.isCancelled else { return }
+            guard store.api.setup == setup, !Task.isCancelled, !error.isCancellation else { return }
             failure = error.localizedDescription
             if let status = (error as? WatchFailure)?.status, [401, 403, 404].contains(status) {
                 conversation = nil

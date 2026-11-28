@@ -75,7 +75,8 @@ struct DraftView: View {
     private var key: String { route?.key ?? "new:\(project?.id ?? "")" }
     private var destination: String { row.map { "\($0.title)\n\($0.project) · \($0.environment)" } ?? project.map { "\($0.title) · \($0.environment)" } ?? route?.title ?? "Choose project" }
     private var voiceDestination: String { "\(route?.environmentId ?? project?.environmentId ?? "") · local T3 speech" }
-    private var canSend: Bool { draftSetup != store.api.setup || !store.gatewayAvailable ? false : route != nil ? row?.canWrite == true && !["approval", "input", "request"].contains(row?.status ?? "") : project?.canCreate == true }
+    // Cached rows report canWrite false; let the gateway decide and keep the draft if the send fails.
+    private var canSend: Bool { draftSetup != store.api.setup ? false : route != nil ? row.map { (!$0.live || $0.canWrite) && !["approval", "input", "request"].contains($0.status) } ?? true : project?.canCreate == true }
     private var sendLabel: String { route == nil ? "Start chat" : ["working", "waiting"].contains(row?.status ?? "") ? "Queue reply" : "Send" }
     var body: some View {
         NavigationStack {

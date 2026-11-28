@@ -77,7 +77,7 @@ import WatchKit
             overview = result; error = nil; gatewayAvailable = true
             if let data = try? JSONEncoder().encode(result) { UserDefaults.standard.set(data, forKey: "watch.overview") }
         } catch {
-            guard api.setup == requestedSetup else { return }
+            guard api.setup == requestedSetup, !error.isCancellation else { return }
             self.error = error.localizedDescription; gatewayAvailable = false; overview?.items = overview?.items.map { $0.cached } ?? []
         }
     }

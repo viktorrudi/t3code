@@ -57,6 +57,9 @@ struct WatchSetup: Codable, Equatable {
         return WatchSetup(url: url.hasSuffix("/") ? String(url.dropLast()) : url, token: token, pushToken: pushToken)
     }
 }
+extension Error {
+    var isCancellation: Bool { self is CancellationError || (self as? URLError)?.code == .cancelled }
+}
 struct WatchFailure: LocalizedError {
     let message: String
     let status: Int?
