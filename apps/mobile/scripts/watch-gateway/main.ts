@@ -14,6 +14,7 @@ import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   EnvironmentSpeechStatus,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type ServerConfig,
   type OrchestrationProjectShell,
   type OrchestrationV2ProjectedTurnItem,
@@ -24,7 +25,8 @@ import { updateNotificationThreads } from "../push-hub/shell.ts";
 import { writePrivateJson } from "../push-hub/store.ts";
 import { watchPush } from "./push.ts";
 import { commandRunner } from "./commands.ts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import { projectRows, revision } from "./projection.ts";
 import {
   authorize,
@@ -66,6 +68,18 @@ type Environment = {
   server?: ServerConfig;
   asOf: string;
 };
+function newChatDefaults(e: Environment, p: OrchestrationProjectShell, server = e.server) {
+  if (!server) return undefined;
+  // The gateway lacks filesystem scope, so a t3.json thread mode is not applied here.
+  const projectSettings = resolveProjectSettings(server.settings, p.id, p, null);
+  const mode = resolveNewThreadEnvMode({
+    projectSettings,
+    workspaceRoot: p.workspaceRoot,
+    newProjectsRoot: server.newProjectsRoot,
+    projectHasThreads: [...e.threads.values()].some((t) => t.projectId === p.id),
+  });
+  return { ...projectSettings.settings, mode };
+}
 const runFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const bodySchema = Schema.Struct({
   commandId: Schema.String,
@@ -381,11 +395,8 @@ async function main() {
           e.projects
             .filter((p) => !p.archivedAt && grant.projects[e.config.environmentId]?.includes(p.id))
             .map((p) => {
-              const defaults = e.server
-                ? resolveProjectSettings(e.server.settings, p.id, p).settings
-                : undefined;
+              const defaults = newChatDefaults(e, p);
               const model = defaults?.defaultModelSelection;
-              const local = defaults?.defaultThreadEnvMode === "local";
               return {
                 id: `${e.config.environmentId}:${p.id}`,
                 environmentId: e.config.environmentId,
@@ -396,10 +407,8 @@ async function main() {
                   ? "Defaults unavailable"
                   : !model
                     ? "No default model"
-                    : local
-                      ? String(model.model)
-                      : `${String(model.model)} · new chats use worktrees`,
-                canCreate: grant.operate && !!e.connection && !!model && local,
+                    : `${String(model.model)}${defaults.mode === "worktree" ? " · new worktree" : ""}`,
+                canCreate: grant.operate && !!e.connection && !!model,
               };
             }),
         );
@@ -563,13 +572,28 @@ async function main() {
           const p = e.projects.find((p) => p.id === projectId);
           if (!p || p.archivedAt) throw new WatchError(404, "Project is no longer available.");
           const currentConfig = await connection.config();
-          const defaults = resolveProjectSettings(currentConfig.settings, p.id, p).settings;
-
-          if (!defaults.defaultModelSelection || defaults.defaultThreadEnvMode !== "local")
-            throw new WatchError(
-              409,
-              "Set a default model and Local new-chat mode in this project's settings on the Mac.",
-            );
+          const defaults = newChatDefaults(e, p, currentConfig)!;
+          if (!defaults.defaultModelSelection)
+            throw new WatchError(409, "Set a default model for this project on the Mac.");
+          let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy = { type: "root" };
+          if (defaults.mode === "worktree") {
+            const vcs = await connection.vcsStatus(p.workspaceRoot);
+            // Non-repositories cannot host a worktree, so they start in the project folder.
+            if (vcs.isRepo && !vcs.refName)
+              throw new WatchError(
+                409,
+                "The project is not on a branch. Switch to one on the Mac.",
+              );
+            if (vcs.isRepo && vcs.refName)
+              workspaceStrategy = {
+                type: "worktree",
+                baseRef: vcs.refName,
+                branch: buildTemporaryWorktreeBranchName((n) =>
+                  NodeCrypto.randomBytes(n).toString("hex"),
+                ),
+                ...(defaults.newWorktreesStartFromOrigin ? { startFromOrigin: true } : {}),
+              };
+          }
           if (!body.text?.trim()) throw new WatchError(400, "Draft is empty.");
           const result = await connection.launch({
             commandId,
@@ -581,7 +605,7 @@ async function main() {
             modelSelection: defaults.defaultModelSelection,
             runtimeMode: defaults.defaultRuntimeMode,
             interactionMode: "default",
-            workspaceStrategy: { type: "root" },
+            workspaceStrategy,
             initialMessage: { messageId: `watch-${commandId}`, text: body.text, attachments: [] },
           });
           return { environmentId: e.config.environmentId, threadId: result.threadId };

@@ -78,6 +78,7 @@ export interface HubConnection {
   request: (path: string, init?: RequestInit) => Promise<unknown>;
   dispatch: (command: unknown) => Promise<unknown>;
   launch: (input: unknown) => Promise<{ threadId: string }>;
+  vcsStatus: (cwd: string) => Promise<{ isRepo: boolean; refName: string | null }>;
 }
 
 export async function pairEnvironment(
@@ -244,6 +245,7 @@ export async function watchEnvironment(
             runPromise(client["orchestration.launchThread"](decodeWatchBoundary1(input)), {
               signal,
             }),
+          vcsStatus: (cwd) => runPromise(client["vcs.refreshStatus"]({ cwd }), { signal }),
         });
         // Reconnect before token expiry so a sleeping environment never strands an expired socket.
         yield* client["orchestration.subscribeShell"]({}).pipe(
