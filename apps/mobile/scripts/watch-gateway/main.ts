@@ -573,15 +573,38 @@ async function main() {
       }
       if (req.method !== "POST") throw new WatchError(404, "Unknown Watch operation.");
       if (match?.[3] === "voice" || newVoice) {
-        const status = decodeSpeechStatus(
-          await connection.request("/api/voice/status", { signal: cancelled.signal }),
-        );
-        if (!status.supported) throw new WatchError(503, status.reason);
-        if (status.state === "missing-model")
+        // Speech is only text for the draft, so another of the user's Macs may transcribe when the
+        // chat's Mac has no speech model. The chat itself still starts on its own environment.
+        let speech:
+          | { e: Environment; status: Extract<EnvironmentSpeechStatus, { supported: true }> }
+          | undefined;
+        let unsupported: string | undefined;
+        for (const candidate of [
+          e,
+          ...environments.filter(
+            (o) => o !== e && o.connection && grant.projects[o.config.environmentId],
+          ),
+        ]) {
+          const status = await candidate
+            .connection!.request("/api/voice/status", { signal: cancelled.signal })
+            .then(decodeSpeechStatus)
+            .catch((error: unknown) => {
+              if (candidate === e) throw error;
+              return undefined;
+            });
+          if (status?.supported && status.state !== "missing-model") {
+            speech = { e: candidate, status };
+            break;
+          }
+          if (candidate === e && status && !status.supported) unsupported = status.reason;
+        }
+        if (!speech)
           throw new WatchError(
-            409,
-            "Install a transcription model in this environment’s Voice settings, then retry. Your recording is kept.",
+            unsupported ? 503 : 409,
+            unsupported ??
+              "Install a transcription model in Voice settings on one of your Macs, then retry. Your recording is kept.",
           );
+        const status = speech.status;
 
         if (req.headers["content-type"] !== "audio/mp4" || !raw.length)
           throw new WatchError(400, "Upload an AAC recording.");
@@ -637,14 +660,17 @@ async function main() {
                 )
               : "auto",
           });
-          const result = await connection.request("/api/voice/transcribe", {
+          const result = await speech.e.connection!.request("/api/voice/transcribe", {
             method: "POST",
             headers: { "content-type": "application/octet-stream" },
             body: payload,
             signal: AbortSignal.any([cancelled.signal, AbortSignal.timeout(180_000)]),
           });
           const transcript = decodeWatchBoundary6(result);
-          return { text: transcript.text, destination: `${e.config.name} · local T3 speech` };
+          return {
+            text: transcript.text,
+            destination: `${speech.e.config.name} · local T3 speech`,
+          };
         } finally {
           await NodeFSP.rm(temporary, { recursive: true, force: true });
         }
