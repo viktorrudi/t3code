@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
-import { launchModel } from "./models.ts";
+import { launchModel, replyModel } from "./models.ts";
 
 const option = (instanceId: string, model: string) => ({
   id: `mac:${instanceId}:${model}`,
   environmentId: "mac",
   instanceId,
   model,
+  name: model,
+  provider: instanceId,
   label: model,
+  favorite: false,
 });
 
 describe("Watch new-chat model", () => {
@@ -33,5 +36,25 @@ describe("Watch new-chat model", () => {
   });
   it("offers nothing when no provider is available", () => {
     expect(launchModel([], { instanceId: "claude", model: "opus" })).toBeUndefined();
+  });
+});
+
+describe("Watch reply model", () => {
+  const current = { instanceId: "claude", model: "opus", options: [1] };
+  it.each([
+    ["keeps the thread's model when none is picked", undefined, undefined],
+    ["keeps the thread's model when it is picked again", option("claude", "opus"), undefined],
+    [
+      "keeps provider options for a model on the same provider",
+      option("claude", "haiku"),
+      { instanceId: "claude", model: "haiku", options: [1] },
+    ],
+    [
+      "drops provider options when the provider changes",
+      option("codex-work", "sol"),
+      { instanceId: "codex-work", model: "sol" },
+    ],
+  ])("%s", (_, picked, expected) => {
+    expect(replyModel(current, picked)).toEqual(expected);
   });
 });

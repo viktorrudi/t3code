@@ -13,7 +13,7 @@ describe("Watch gateway authority and retry boundary", () => {
     credentialHash: credentialHash("dedicated-watch-token"),
     expiresAt: 200,
     operate: false,
-    projects: { mac: ["allowed"] },
+    projects: { mac: ["allowed"], agents: ["*"] },
   };
   it("rejects expired and wrong credentials and isolates projects and write access", () => {
     expect(authorize([grant], "dedicated-watch-token", 100)).toBe(grant);
@@ -23,6 +23,7 @@ describe("Watch gateway authority and retry boundary", () => {
     expect(() => requireProject(grant, "other-mac", "allowed")).toThrow();
     expect(() => requireProject(grant, "mac", "other")).toThrow();
     expect(() => requireProject(grant, "mac", "allowed", true)).toThrow();
+    expect(() => requireProject(grant, "agents", "created-later")).not.toThrow();
   });
   it("unregisters only the Watch authenticated by the push credential", async () => {
     const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-watch-push-"));

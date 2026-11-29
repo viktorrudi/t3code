@@ -59,7 +59,7 @@ struct DraftView: View {
     let project: WatchProject?
     let row: ChatRow?
     let startWithVoice: Bool
-    var model: WatchModel? = nil
+    @Binding var modelId: String?
     @EnvironmentObject var store: WatchStore
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -72,9 +72,12 @@ struct DraftView: View {
     @State private var voice = false
     @State private var consent = false
     @State private var upload: Task<Void, Never>?
+    @State private var choosingModel = false
     @FocusState private var editing: Bool
     private var key: String { route?.key ?? "new:\(project?.id ?? "")" }
-    private var destination: String { row.map { "\($0.title)\n\($0.project) · \($0.environment)" } ?? project.map { "\($0.title) · \($0.environment)" + (model.map { "\n\($0.label)" } ?? "") } ?? route?.title ?? "Choose project" }
+    private var destination: String { row.map { "\($0.title)\n\($0.project) · \($0.environment)" } ?? project.map { "\($0.title) · \($0.environment)" } ?? route?.title ?? "Choose project" }
+    private var models: [WatchModel] { store.overview?.models(environmentId: route?.environmentId ?? project?.environmentId, projectId: row?.projectId ?? project?.projectId) ?? [] }
+    private var model: WatchModel? { models.first { $0.id == (modelId ?? row?.modelId ?? project?.defaultModelId) } }
     private var voiceDestination: String { "\(route?.environmentId ?? project?.environmentId ?? "") · local T3 speech" }
     private var awaitingRequest: Bool { ["approval", "input", "request"].contains(row?.status ?? "") }
     // Cached state goes stale; the gateway decides, and a failed send keeps the draft with its error.
@@ -85,6 +88,7 @@ struct DraftView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(destination).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    if !models.isEmpty { ModelButton(model: model, fallback: row?.model ?? "Choose model") { choosingModel = true }.disabled(busy) }
                     if voice {
                         if !consent {
                             Text("Record and transcribe on \(voiceDestination). Audio goes through your gateway and is deleted after transcription. Nothing is sent to the chat yet.")
@@ -118,6 +122,7 @@ struct DraftView: View {
                     }
                 }.padding(.horizontal, 8)
             }.navigationTitle(route == nil ? "New chat" : "Reply")
+                .sheet(isPresented: $choosingModel) { ModelPickerView(models: models, selected: model?.id) { modelId = $0.id; choosingModel = false } }
                 .onAppear { draftSetup = store.api.setup; draft = store.draft(key); recorder.restore(draft.audioURL.flatMap(URL.init(string:)), createdAt: draft.audioCreatedAt); if startWithVoice { beginVoice() } else { editing = true } }
                 .onChange(of: scenePhase) { _, phase in if phase != .active && recorder.recording { recorder.stop(); failure = "Recording paused. Retry transcription or discard." } }
                 .onDisappear { upload?.cancel(); guard draftSetup == store.api.setup else { recorder.discard(); return }; if recorder.recording { recorder.stop() }; if let file = recorder.file { draft.audioURL = file.absoluteString; draft.audioCreatedAt = draft.audioCreatedAt ?? Date() }; saveDraft() }
@@ -158,9 +163,11 @@ struct DraftView: View {
         do {
             saveDraft()
             // The gateway binds a command ID to its exact body, so a new model needs a new ID.
-            if route == nil, draft.modelId != model?.id { draft.commandId = UUID().uuidString; draft.modelId = model?.id; saveDraft() }
+            // Replies send a model only when it differs from the chat's current one.
+            let chosen = route == nil || model?.id != row?.modelId ? model : nil
+            if draft.modelId != chosen?.id { draft.commandId = UUID().uuidString; draft.modelId = chosen?.id; saveDraft() }
             var payload: [String: Any] = ["commandId": draft.commandId, "text": draft.text]
-            if route == nil, let model { payload["model"] = ["instanceId": model.instanceId, "model": model.model] }
+            if let chosen { payload["model"] = ["instanceId": chosen.instanceId, "model": chosen.model] }
             let endpoint: String
             if let route { endpoint = route.endpoint + "/messages" }
             else if let project { endpoint = "/watch/v1/threads"; payload["environmentId"] = project.environmentId; payload["projectId"] = project.projectId }

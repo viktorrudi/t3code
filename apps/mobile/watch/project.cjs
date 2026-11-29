@@ -16,6 +16,7 @@ function settings({ bundleId, version, buildNumber, teamId }) {
     PRODUCT_NAME: "T3Watch",
     PRODUCT_BUNDLE_IDENTIFIER: bundleId + ".watchkitapp",
     GENERATE_INFOPLIST_FILE: "YES",
+    INFOPLIST_FILE: '"T3Watch/Info.plist"',
     INFOPLIST_KEY_CFBundleDisplayName: '"T3 Code Personal"',
     INFOPLIST_KEY_WKApplication: "YES",
     INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: "YES",
@@ -30,6 +31,28 @@ function settings({ bundleId, version, buildNumber, teamId }) {
     CODE_SIGN_ENTITLEMENTS: '"$(SRCROOT)/T3Watch/Watch.entitlements"',
     LD_RUNPATH_SEARCH_PATHS: '"$(inherited) @executable_path/Frameworks"',
     ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon",
+    SKIP_INSTALL: "YES",
+  };
+}
+function widgetSettings({ bundleId, version, buildNumber, teamId }) {
+  return {
+    SDKROOT: "watchos",
+    SUPPORTED_PLATFORMS: '"watchos watchsimulator"',
+    WATCHOS_DEPLOYMENT_TARGET: "10.0",
+    TARGETED_DEVICE_FAMILY: "4",
+    SWIFT_VERSION: "5.0",
+    PRODUCT_NAME: "T3WatchWidgets",
+    PRODUCT_BUNDLE_IDENTIFIER: bundleId + ".watchkitapp.widgets",
+    GENERATE_INFOPLIST_FILE: "YES",
+    INFOPLIST_FILE: '"T3WatchWidgets/Info.plist"',
+    INFOPLIST_KEY_CFBundleDisplayName: '"T3 Code Personal"',
+    MARKETING_VERSION: version,
+    CURRENT_PROJECT_VERSION: buildNumber,
+    APPLICATION_EXTENSION_API_ONLY: "YES",
+    CODE_SIGN_STYLE: "Automatic",
+    ...(teamId ? { DEVELOPMENT_TEAM: teamId } : {}),
+    LD_RUNPATH_SEARCH_PATHS:
+      '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
     SKIP_INSTALL: "YES",
   };
 }
@@ -54,6 +77,72 @@ function copySources(destination) {
     path.join(__dirname, "Watch.entitlements"),
     path.join(destination, "Watch.entitlements"),
   );
+  fs.copyFileSync(path.join(__dirname, "Info.plist"), path.join(destination, "Info.plist"));
+  const widgets = path.join(destination, "..", "T3WatchWidgets");
+  fs.mkdirSync(widgets, { recursive: true });
+  for (const file of fs.readdirSync(path.join(__dirname, "Widgets")))
+    fs.copyFileSync(path.join(__dirname, "Widgets", file), path.join(widgets, file));
+}
+function configure(project, target, values) {
+  const objects = project.hash.project.objects;
+  const list = objects.XCConfigurationList[target.pbxNativeTarget.buildConfigurationList];
+  for (const entry of list.buildConfigurations) {
+    const config = objects.XCBuildConfiguration[entry.value].buildSettings;
+    delete config.INFOPLIST_FILE;
+    Object.assign(config, values);
+    const release = objects.XCBuildConfiguration[entry.value].name === "Release";
+    config.SWIFT_OPTIMIZATION_LEVEL = release ? '"-O"' : '"-Onone"';
+    if (!release) config.SWIFT_ACTIVE_COMPILATION_CONDITIONS = '"DEBUG $(inherited)"';
+  }
+}
+// Complications are a WidgetKit extension embedded in the Watch app, not in the iPhone app.
+function addWidgets(project, options, watch) {
+  const objects = project.hash.project.objects;
+  const host = objects.PBXNativeTarget[project.getFirstTarget().uuid];
+  const before = host.dependencies.length;
+  const target = project.addTarget(
+    "T3WatchWidgets",
+    "application",
+    "T3WatchWidgets",
+    options.bundleId + ".watchkitapp.widgets",
+  );
+  // addTarget makes the iPhone app depend on every new target; this one belongs to the Watch app.
+  for (const dependency of host.dependencies.splice(before)) {
+    const proxy = objects.PBXTargetDependency[dependency.value].targetProxy;
+    delete objects.PBXContainerItemProxy[proxy];
+    delete objects.PBXContainerItemProxy[proxy + "_comment"];
+    delete objects.PBXTargetDependency[dependency.value];
+    delete objects.PBXTargetDependency[dependency.value + "_comment"];
+  }
+  project.addTargetDependency(watch.uuid, [target.uuid]);
+  target.pbxNativeTarget.productType = '"com.apple.product-type.app-extension"';
+  const product = target.pbxNativeTarget.productReference;
+  Object.assign(objects.PBXFileReference[product], {
+    explicitFileType: '"wrapper.app-extension"',
+    path: '"T3WatchWidgets.appex"',
+  });
+  objects.PBXFileReference[product + "_comment"] = "T3WatchWidgets.appex";
+  project.addBuildPhase([], "PBXSourcesBuildPhase", "Sources", target.uuid);
+  project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+  const group = project.addPbxGroup([], "T3WatchWidgets", "T3WatchWidgets");
+  project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
+  project.addSourceFile("T3WatchWidgets.swift", { target: target.uuid }, group.uuid);
+  configure(project, target, widgetSettings(options));
+  const phase = project.addBuildPhase(
+    [],
+    "PBXCopyFilesBuildPhase",
+    "Embed Foundation Extensions",
+    watch.uuid,
+    "app_extension",
+  );
+  const buildId = Object.keys(objects.PBXBuildFile).find(
+    (key) => objects.PBXBuildFile[key].fileRef === product,
+  );
+  objects.PBXBuildFile[buildId].settings = { ATTRIBUTES: ["RemoveHeadersOnCopy"] };
+  phase.buildPhase.files.push({
+    value: buildId,
+    comment: "T3WatchWidgets.appex in Embed Foundation Extensions",
+  });
 }
 function addToProject(project, options) {
   const objects = project.hash.project.objects;
@@ -89,15 +178,13 @@ function addToProject(project, options) {
   const assetsBuild = project.generateUuid();
   objects.PBXBuildFile[assetsBuild] = { isa: "PBXBuildFile", fileRef: assets };
   resources.buildPhase.files.push({ value: assetsBuild, comment: "Assets.xcassets in Resources" });
+  configure(project, target, settings(options));
   const list = objects.XCConfigurationList[target.pbxNativeTarget.buildConfigurationList];
   for (const entry of list.buildConfigurations) {
-    const config = objects.XCBuildConfiguration[entry.value].buildSettings;
-    delete config.INFOPLIST_FILE;
-    Object.assign(config, settings(options));
     const release = objects.XCBuildConfiguration[entry.value].name === "Release";
-    config.APS_ENVIRONMENT = release ? "production" : "development";
-    config.SWIFT_OPTIMIZATION_LEVEL = release ? '"-O"' : '"-Onone"';
-    if (!release) config.SWIFT_ACTIVE_COMPILATION_CONDITIONS = '"DEBUG $(inherited)"';
+    objects.XCBuildConfiguration[entry.value].buildSettings.APS_ENVIRONMENT = release
+      ? "production"
+      : "development";
   }
   const phase = project.addBuildPhase(
     [],
@@ -114,5 +201,6 @@ function addToProject(project, options) {
   );
   objects.PBXBuildFile[buildId].settings = { ATTRIBUTES: ["RemoveHeadersOnCopy"] };
   phase.buildPhase.files.push({ value: buildId, comment: "T3Watch.app in Embed Watch Content" });
+  addWidgets(project, options, target);
 }
 module.exports = { copySources, addToProject };

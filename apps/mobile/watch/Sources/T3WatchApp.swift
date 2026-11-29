@@ -12,6 +12,7 @@ import WatchKit
                     .navigationDestination(for: ChatRoute.self) { route in ConversationView(route: route) }
             }
             .environmentObject(store)
+            .onOpenURL { store.open($0) }
             .onChange(of: appDelegate.token) { _, token in if let token { Task { await store.registerPush(token) } } }
             .onChange(of: store.paired) { _, paired in if paired, let token = appDelegate.token { Task { await store.registerPush(token) } } }
         }

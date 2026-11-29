@@ -25,11 +25,12 @@ import { updateNotificationThreads } from "../push-hub/shell.ts";
 import { writePrivateJson } from "../push-hub/store.ts";
 import { watchPush } from "./push.ts";
 import { commandRunner } from "./commands.ts";
-import { launchModel, watchModels } from "./models.ts";
+import { launchModel, replyModel, watchModels } from "./models.ts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import { projectRows, revision } from "./projection.ts";
 import {
+  allowsProject,
   authorize,
   credentialHash,
   commandIdentity,
@@ -395,23 +396,37 @@ async function main() {
         const shelf = url.searchParams.get("shelf") ?? "active";
         const projects = environments.flatMap((e) =>
           e.projects
-            .filter((p) => !p.archivedAt && grant.projects[e.config.environmentId]?.includes(p.id))
-            .map((p) => {
+            .filter((p) => !p.archivedAt && allowsProject(grant, e.config.environmentId, p.id))
+            .map((p) => ({
+              p,
+              scratch: p.isScratch === true || p.workspaceRoot === e.server?.scratchWorkspaceRoot,
+            }))
+            // "No project" leads each environment's list, as in the desktop picker.
+            .sort((a, b) => Number(b.scratch) - Number(a.scratch))
+            .map(({ p, scratch }) => {
               const defaults = newChatDefaults(e, p);
-              const models = watchModels(e.config.environmentId, e.server);
+              const models = watchModels(e.config.environmentId, e.server, p.id);
               const model = launchModel(models, defaults?.defaultModelSelection)?.option;
+              const offered = new Set(models.map((m) => m.instanceId));
               return {
                 id: `${e.config.environmentId}:${p.id}`,
                 environmentId: e.config.environmentId,
                 projectId: p.id,
-                title: p.title,
+                title: scratch ? "No project" : p.title,
                 environment: e.config.name,
                 model: !defaults
                   ? "Defaults unavailable"
                   : !model
                     ? "No model available"
-                    : `${model.label}${defaults.mode === "worktree" ? " · new worktree" : ""}`,
+                    : `${model.name}${defaults.mode === "worktree" ? " · new worktree" : ""}`,
                 defaultModelId: model?.id ?? null,
+                disabledProviders: [
+                  ...new Set(
+                    watchModels(e.config.environmentId, e.server)
+                      .map((m) => m.instanceId)
+                      .filter((id) => !offered.has(id)),
+                  ),
+                ],
                 canCreate: grant.operate && !!e.connection && !!model,
               };
             }),
@@ -580,7 +595,7 @@ async function main() {
           if (!p || p.archivedAt) throw new WatchError(404, "Project is no longer available.");
           const currentConfig = await connection.config();
           const defaults = newChatDefaults(e, p, currentConfig)!;
-          const models = watchModels(e.config.environmentId, currentConfig);
+          const models = watchModels(e.config.environmentId, currentConfig, projectId);
           const picked = body.model
             ? models.find(
                 (m) => m.instanceId === body.model!.instanceId && m.model === body.model!.model,
@@ -634,6 +649,14 @@ async function main() {
         if (!thread) throw new WatchError(404, "Chat missing.");
         if (match?.[3] === "messages") {
           if (!body.text?.trim()) throw new WatchError(400, "Draft is empty.");
+          const picked = body.model
+            ? watchModels(e.config.environmentId, e.server, thread.projectId).find(
+                (m) => m.instanceId === body.model!.instanceId && m.model === body.model!.model,
+              )
+            : undefined;
+          if (body.model && !picked)
+            throw new WatchError(409, "That model is no longer available. Choose another.");
+          const modelSelection = replyModel(thread.modelSelection, picked);
           if (thread.pendingRuntimeRequest)
             throw new WatchError(
               409,
@@ -648,6 +671,7 @@ async function main() {
             text: body.text,
             attachments: [],
             creationSource: "mobile",
+            ...(modelSelection ? { modelSelection } : {}),
             dispatchMode: {
               type: ["preparing", "queued", "starting", "running", "waiting", "idle"].includes(
                 thread.status,
@@ -773,7 +797,13 @@ async function main() {
             error:
               error instanceof WatchError
                 ? error.message
-                : "The destination did not accept this request. Your draft is kept.",
+                : typeof error === "object" &&
+                    error !== null &&
+                    "_tag" in error &&
+                    "message" in error &&
+                    typeof error.message === "string"
+                  ? `${error.message} Your draft is kept.`
+                  : "The destination did not accept this request. Your draft is kept.",
           }),
         );
       });

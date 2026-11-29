@@ -1,19 +1,47 @@
-import type { ServerConfig } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  resolveProjectProviderInstanceEnabled,
+  type ServerConfig,
+} from "@t3tools/contracts";
 
-export function watchModels(environmentId: string, server: ServerConfig | undefined) {
+// A project can turn providers off, so pass its ID when the list is for one project.
+export function watchModels(
+  environmentId: string,
+  server: ServerConfig | undefined,
+  projectId?: string,
+) {
+  const favorites = server?.settings.favorites ?? [];
+  const hidden = server?.settings.providerModelPreferences ?? {};
   return (server?.providers ?? [])
     .filter((p) => p.enabled && p.installed && p.status !== "error" && p.status !== "disabled")
-    .flatMap((p) =>
-      p.models
-        .filter((m) => !m.isLegacy)
+    .filter(
+      (p) =>
+        !projectId ||
+        !server ||
+        resolveProjectProviderInstanceEnabled(
+          server.settings,
+          ProjectId.make(projectId),
+          ProviderInstanceId.make(p.instanceId),
+        ),
+    )
+    .flatMap((p) => {
+      const provider = p.displayName ?? p.driver;
+      return p.models
         .map((m) => ({
           id: `${environmentId}:${p.instanceId}:${m.slug}`,
           environmentId,
           instanceId: String(p.instanceId),
           model: m.slug,
-          label: `${m.shortName ?? m.name} · ${p.displayName ?? p.driver}`,
-        })),
-    );
+          name: m.shortName ?? m.name,
+          provider,
+          label: `${m.shortName ?? m.name} · ${provider}`,
+          favorite: favorites.some((f) => f.provider === p.instanceId && f.model === m.slug),
+          legacy: !!m.isLegacy || !!hidden[p.instanceId]?.hiddenModels.includes(m.slug),
+        }))
+        .filter((m) => m.favorite || !m.legacy)
+        .map(({ legacy: _, ...m }) => m);
+    });
 }
 type WatchModelOption = ReturnType<typeof watchModels>[number];
 type DefaultModel = { readonly instanceId: string; readonly model: string };
@@ -35,4 +63,15 @@ export function launchModel(
         ? { ...selection, instanceId: pick.instanceId }
         : { instanceId: pick.instanceId, model: pick.model },
   };
+}
+// Options such as reasoning effort belong to the provider, so only a same-provider switch keeps them.
+export function replyModel(
+  current: DefaultModel & Record<string, unknown>,
+  picked: Pick<WatchModelOption, "instanceId" | "model"> | undefined,
+) {
+  if (!picked || (picked.instanceId === current.instanceId && picked.model === current.model))
+    return undefined;
+  return picked.instanceId === current.instanceId
+    ? { ...current, model: picked.model }
+    : { instanceId: picked.instanceId, model: picked.model };
 }

@@ -31,11 +31,13 @@ node main.mjs pair /absolute/config.json ENVIRONMENT_ID /absolute/private/bootst
 
 Delete the bootstrap file after pairing. Use a separate session and credential file from the phone notification hub. Revoking this session stops gateway access to that environment.
 
-Create a private allowlist JSON file mapping environment IDs to project IDs:
+Create a private allowlist JSON file mapping environment IDs to project IDs. `"*"` allows every project in that environment, including ones created later:
 
 ```json
-{ "ENVIRONMENT_ID": ["PROJECT_ID"] }
+{ "ENVIRONMENT_ID": ["PROJECT_ID"], "OTHER_ENVIRONMENT_ID": ["*"] }
 ```
+
+To add another environment later, add it to `environments` in the config, pair it, and add it to the Watch grant's `projects` in `watch-grants.json`.
 
 Issue a dedicated Watch credential and start the gateway:
 
@@ -47,6 +49,10 @@ node main.mjs run /absolute/config.json
 `invite` prints a private setup-file path, never its credentials. The Watch credential expires after 30 days. Add `read-only` to `invite` to disable writes. `revoke /absolute/config.json WATCH_ID` revokes one Watch. Restart is unnecessary for revocation.
 
 Transfer the setup JSON through the companion iPhone's Settings → Notifications → Apple Watch → Connect, or enter it directly on the standalone Watch setup screen. Remove the setup file after transfer. Confirm that only allowlisted projects appear.
+
+## Complications
+
+The `T3WatchWidgets` WidgetKit extension (`Widgets/`) is embedded in the Watch app and offers two complications: **T3 Code** opens the chat list and **New chat** opens the project list. Both use the `t3watch://` URL scheme declared in `Info.plist`.
 
 ## Direct Watch Notifications
 
@@ -66,4 +72,4 @@ Before relying on the app:
 4. With the phone powered off, test HTTPS browsing, replies and direct notification taps on Wi-Fi and cellular.
 5. Measure Czech and English transcription quality and stop-to-draft latency on real Ultra recordings. The current capture settings are a candidate, not a measured quality claim.
 
-New-chat creation currently requires resolved local-workspace defaults. Worktree/container launch, cloud transcription selection, custom project images, the full locale set and guarded undo across concurrent clients need integration before the complete approved acceptance matrix can pass. Approval execution remains on iPhone or Mac, as designed. No App Store or TestFlight upload is performed by the gateway or project generator.
+New chats follow each environment's thread mode, model defaults and per-project provider settings; a `t3.json` thread mode is not read because the gateway has no filesystem scope. Container launch, cloud transcription selection, custom project images, the full locale set and guarded undo across concurrent clients need integration before the complete approved acceptance matrix can pass. Approval execution remains on iPhone or Mac, as designed. No App Store or TestFlight upload is performed by the gateway or project generator.

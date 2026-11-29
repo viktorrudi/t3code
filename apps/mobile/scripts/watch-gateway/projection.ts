@@ -9,7 +9,7 @@ import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveThreadListV2RowStatus } from "@t3tools/client-runtime/state/thread-list-status";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
-import { credentialHash, type WatchGrant } from "./policy.ts";
+import { allowsProject, credentialHash, type WatchGrant } from "./policy.ts";
 
 export function projectRows(
   environmentId: string,
@@ -46,7 +46,7 @@ export function projectRows(
         !t.deletedAt &&
         !t.archivedAt &&
         isListedThreadLineage(t.lineage) &&
-        grant.projects[environmentId]?.includes(t.projectId),
+        allowsProject(grant, environmentId, t.projectId),
     )
     .map((t) => {
       const project = projects.find((p) => p.id === t.projectId);
@@ -63,6 +63,7 @@ export function projectRows(
         status,
         phase: t.runtime?.status ?? "ready",
         model: String(t.modelSelection.model),
+        modelId: `${environmentId}:${t.modelSelection.instanceId}:${t.modelSelection.model}`,
         shelf: snoozed ? "snoozed" : t.settledOverride === "settled" ? "settled" : "active",
         wake: t.snoozedUntil,
         asOf,

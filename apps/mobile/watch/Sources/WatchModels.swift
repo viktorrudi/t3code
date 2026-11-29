@@ -4,6 +4,7 @@ import Security
 struct ChatRow: Codable, Identifiable, Hashable {
     let id, environmentId, threadId, environment, projectId, project, title, status, phase, model, shelf, asOf: String
     let wake: String?
+    let modelId: String?
     var live, canWrite, canSnooze: Bool
     var route: ChatRoute { ChatRoute(environmentId: environmentId, threadId: threadId, title: title) }
     var symbol: String {
@@ -39,9 +40,23 @@ struct ChatRoute: Codable, Hashable, Sendable {
 struct WatchProject: Codable, Identifiable, Hashable {
     let id, environmentId, projectId, title, environment, model: String
     let defaultModelId: String?
+    let disabledProviders: [String]?
     let canCreate: Bool
 }
-struct WatchModel: Codable, Identifiable, Hashable { let id, environmentId, instanceId, model, label: String }
+extension Overview {
+    /// Models the project may use; projects can turn providers off.
+    func models(environmentId: String?, projectId: String?) -> [WatchModel] {
+        let disabled = projects.first { $0.environmentId == environmentId && $0.projectId == projectId }?.disabledProviders ?? []
+        return (models ?? []).filter { $0.environmentId == environmentId && !disabled.contains($0.instanceId) }
+    }
+}
+struct WatchModel: Codable, Identifiable, Hashable {
+    let id, environmentId, instanceId, model, label: String
+    let name, provider: String?
+    let favorite: Bool?
+    var title: String { name ?? label }
+    var providerName: String { provider ?? "Models" }
+}
 struct WatchMessage: Codable, Identifiable, Hashable {
     let id: String
     let position: Int

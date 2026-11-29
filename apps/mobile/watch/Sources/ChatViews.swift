@@ -4,7 +4,6 @@ struct OverviewView: View {
     @EnvironmentObject var store: WatchStore
     @Environment(\.scenePhase) private var phase
     @State private var scopeSheet = false
-    @State private var newChat = false
     @State private var snooze: ChatRow?
     @State private var details: ChatRow?
     var body: some View {
@@ -38,13 +37,18 @@ struct OverviewView: View {
         .navigationTitle(store.shelf == "active" ? (store.overview?.projects.first { $0.id == store.scope }?.title ?? "Chats") : store.shelf.capitalized)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button("Scope", systemImage: "square.grid.2x2") { scopeSheet = true } }
-            ToolbarItem(placement: .topBarTrailing) { Button("New chat", systemImage: "plus") { newChat = true } }
+            ToolbarItem(placement: .topBarTrailing) { Button("New chat", systemImage: "plus") { store.newChatPicksProject = false; store.showNewChat = true } }
         }
         .sheet(isPresented: $scopeSheet) { ScopeView() }
-        .sheet(isPresented: $newChat) { NewChatView() }
+        .sheet(isPresented: $store.showNewChat) { NewChatView(pickProject: store.newChatPicksProject) }
         #if DEBUG && targetEnvironment(simulator)
-        // Simulator checks open New chat (or its draft) through SIMCTL_CHILD_T3_WATCH_SIMULATOR_NEW_CHAT.
-        .onAppear { if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] != nil { newChat = true } }
+        // Simulator checks open screens through SIMCTL_CHILD_T3_WATCH_SIMULATOR_{NEW_CHAT,URL,CHAT}.
+        .onAppear {
+            let env = ProcessInfo.processInfo.environment
+            if env["T3_WATCH_SIMULATOR_NEW_CHAT"] != nil { store.showNewChat = true }
+            if let url = env["T3_WATCH_SIMULATOR_URL"].flatMap(URL.init(string:)) { store.open(url) }
+            if let chat = env["T3_WATCH_SIMULATOR_CHAT"]?.split(separator: "/"), chat.count == 2 { store.path = [ChatRoute(environmentId: String(chat[0]), threadId: String(chat[1]), title: "Chat")] }
+        }
         #endif
         .sheet(item: $snooze) { row in SnoozeView(row: row) }
         .sheet(item: $details) { row in DetailsView(row: row) }
@@ -115,16 +119,17 @@ struct DetailsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Text(row.title).font(.headline)
+                Text(row.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                if row.canWrite {
+                    Button(row.shelf == "settled" ? "Reopen" : "Settle", systemImage: row.shelf == "settled" ? "arrow.uturn.backward" : "checkmark") { Task { await store.changeShelf(row, action: row.shelf == "settled" ? "reopen" : "settle") } }
+                    if row.shelf == "snoozed" { Button("Wake now", systemImage: "sun.max") { Task { await store.changeShelf(row, action: "wake") } } }
+                    else if row.canSnooze { Button("Snooze…", systemImage: "moon") { snooze = true } }
+                }
                 Text(row.stateLabel)
                 Text("\(row.project)\n\(row.environment)\n\(row.model)")
                 Text("\(row.shelf.capitalized) · updated \(row.asOf)").font(.footnote)
-                if row.canWrite {
-                    if row.shelf == "snoozed" { Button("Wake now") { Task { await store.changeShelf(row, action: "wake") } } }
-                    else if row.canSnooze { Button("Snooze…") { snooze = true } }
-                    else { Text("Snooze is unavailable while this chat needs attention or is starting.").font(.footnote) }
-                    Button(row.shelf == "settled" ? "Reopen" : "Settle") { Task { await store.changeShelf(row, action: row.shelf == "settled" ? "reopen" : "settle") } }
-                } else { Text(row.live ? "Read-only access" : "Offline. Writes are unavailable.") }
+                if row.canWrite { if row.shelf != "snoozed" && !row.canSnooze { Text("Snooze is unavailable while this chat needs attention or is starting.").font(.footnote) } }
+                else { Text(row.live ? "Read-only access" : "Offline. Writes are unavailable.") }
             }.navigationTitle("Details")
         }.sheet(isPresented: $snooze) { SnoozeView(row: row) }
     }
@@ -141,6 +146,7 @@ struct ConversationView: View {
     @State private var details = false
     @State private var busy = false
     @State private var historyLoaded = false
+    @State private var replyModelId: String?
     var body: some View {
         ScrollViewReader { proxy in
         ScrollView {
@@ -175,7 +181,7 @@ struct ConversationView: View {
                 Button("Speak", systemImage: "mic.fill") { speak = true; compose = true }.tint(.green)
             }
         }
-        .sheet(isPresented: $compose) { DraftView(route: route, project: nil, row: conversation?.row, startWithVoice: speak) }
+        .sheet(isPresented: $compose) { DraftView(route: route, project: nil, row: conversation?.row, startWithVoice: speak, modelId: $replyModelId) }
         .sheet(isPresented: $details) { if let c = conversation { DetailsView(row: c.row) } }
         .task(id: phase == .active) {
             guard phase == .active else { return }
@@ -216,46 +222,197 @@ struct LongMessageText: View {
     let text: String
     @State private var length = 4000
     var body: some View {
-        Text(String(text.prefix(length))).fixedSize(horizontal: false, vertical: true)
+        MarkdownText(text: String(text.prefix(length)))
         if text.count > length { Button("Continue reading") { length += 4000 } }
     }
 }
+/// Renders the block markdown agents write (headings, lists, quotes, code) with inline styling.
+struct MarkdownText: View {
+    let blocks: [MarkdownBlock]
+    init(text: String) { blocks = MarkdownBlock.parse(text) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .heading(let value): inline(value).font(.headline)
+                case .paragraph(let value): inline(value)
+                case .item(let marker, let value, let depth):
+                    HStack(alignment: .firstTextBaseline, spacing: 4) { Text(marker).foregroundStyle(.secondary); inline(value) }.padding(.leading, CGFloat(depth) * 8)
+                case .quote(let value): inline(value).foregroundStyle(.secondary).padding(.leading, 6).overlay(alignment: .leading) { Rectangle().fill(.secondary).frame(width: 2) }
+                case .code(let value): Text(value).font(.system(.footnote, design: .monospaced)).padding(4).frame(maxWidth: .infinity, alignment: .leading).background(.gray.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
+                case .rule: Divider()
+                }
+            }
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+    private func inline(_ value: String) -> Text {
+        Text((try? AttributedString(markdown: value, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(value))
+    }
+}
+enum MarkdownBlock: Equatable {
+    case heading(String), paragraph(String), item(String, String, Int), quote(String), code(String), rule
+    static func parse(_ text: String) -> [MarkdownBlock] {
+        var blocks: [MarkdownBlock] = [], paragraph: [String] = [], code: [String]?
+        func flush() { if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] } }
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("```") {
+                if let lines = code { blocks.append(.code(lines.joined(separator: "\n"))); code = nil } else { flush(); code = [] }
+                continue
+            }
+            if code != nil { code?.append(raw); continue }
+            let depth = raw.prefix { $0 == " " }.count / 2
+            if line.isEmpty { flush() }
+            else if line.count >= 3, line.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" }) { flush(); blocks.append(.rule) }
+            else if line.hasPrefix("#") { flush(); blocks.append(.heading(line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))) }
+            else if ["- ", "* ", "+ "].contains(where: line.hasPrefix) {
+                flush()
+                var value = String(line.dropFirst(2))
+                if value.hasPrefix("[ ] ") || value.hasPrefix("[x] ") { blocks.append(.item(value.hasPrefix("[x]") ? "☑" : "☐", String(value.dropFirst(4)), depth)); continue }
+                value = value.trimmingCharacters(in: .whitespaces)
+                blocks.append(.item("•", value, depth))
+            }
+            else if let marker = line.range(of: #"^\d+[.)] "#, options: .regularExpression) { flush(); blocks.append(.item(line[marker].trimmingCharacters(in: .whitespaces), String(line[marker.upperBound...]), depth)) }
+            else if line.hasPrefix(">") { flush(); blocks.append(.quote(line.drop { $0 == ">" || $0 == " " }.description)) }
+            else if line.hasPrefix("|") {
+                // Tables are too wide for the Watch, so each row reads as one line.
+                if line.allSatisfy({ "|-: ".contains($0) }) { continue }
+                paragraph.append(line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " · "))
+            }
+            else { paragraph.append(line) }
+        }
+        if let lines = code { blocks.append(.code(lines.joined(separator: "\n"))) }
+        flush()
+        return blocks
+    }
+}
+struct ModelButton: View {
+    let model: WatchModel?
+    let fallback: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: "cpu").foregroundStyle(.secondary)
+                VStack(alignment: .leading) {
+                    Text(model?.title ?? fallback).lineLimit(2)
+                    Text(model?.providerName ?? "Choose model").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }.accessibilityLabel("Model, \(model.map { "\($0.title), \($0.providerName)" } ?? fallback)")
+    }
+}
+/// Providers first, then that provider's favorites, so the long model list stays one tap away.
+struct ModelPickerView: View {
+    let models: [WatchModel]
+    let selected: String?
+    let choose: (WatchModel) -> Void
+    private var providers: [(name: String, models: [WatchModel])] {
+        var order: [String] = []
+        for model in models where !order.contains(model.providerName) { order.append(model.providerName) }
+        return order.map { name in (name, models.filter { $0.providerName == name }) }
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                let favored = providers.filter { $0.models.contains { $0.favorite == true } }
+                let others = providers.filter { !$0.models.contains { $0.favorite == true } }
+                ForEach(favored, id: \.name) { provider in link(provider) }
+                if !others.isEmpty { Section(favored.isEmpty ? "Providers" : "More providers") { ForEach(others, id: \.name) { provider in link(provider) } } }
+            }.navigationTitle("Provider")
+        }
+    }
+    private func link(_ provider: (name: String, models: [WatchModel])) -> some View {
+        let favorites = provider.models.filter { $0.favorite == true }
+        let current = provider.models.first { $0.id == selected }
+        return NavigationLink {
+            List {
+                ForEach(favorites.isEmpty ? provider.models : favorites) { row($0) }
+                if !favorites.isEmpty && favorites.count < provider.models.count {
+                    NavigationLink("All \(provider.models.count) models") { List { ForEach(provider.models) { row($0) } }.navigationTitle(provider.name) }
+                }
+            }.navigationTitle(provider.name)
+        } label: {
+            VStack(alignment: .leading) {
+                Text(provider.name).lineLimit(2)
+                Text(current?.title ?? (favorites.isEmpty ? "\(provider.models.count) models" : favorites.map(\.title).joined(separator: ", "))).font(.footnote).foregroundStyle(current == nil ? Color.secondary : Color.green).lineLimit(2)
+            }
+        }
+    }
+    private func row(_ model: WatchModel) -> some View {
+        Button { choose(model) } label: {
+            HStack {
+                Text(model.title).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if model.id == selected { Image(systemName: "checkmark").foregroundStyle(.green) }
+                else if model.favorite == true { Image(systemName: "star.fill").font(.footnote).foregroundStyle(.yellow) }
+            }
+        }
+    }
+}
 struct NewChatView: View {
+    var pickProject = false
     @EnvironmentObject var store: WatchStore
     @State private var projectId: String?
     @State private var modelId: String?
+    @State private var environmentId = UserDefaults.standard.string(forKey: "watch.newChatEnvironment")
     @State private var speak = false
     @State private var draft = false
+    @State private var choosingModel = false
+    private var projects: [WatchProject] { store.overview?.projects ?? [] }
+    private var environments: [(id: String, name: String)] {
+        var seen = Set<String>()
+        return projects.filter { seen.insert($0.environmentId).inserted }.map { ($0.environmentId, $0.environment) }
+    }
+    private var currentEnvironment: String? { environments.contains { $0.id == environmentId } ? environmentId : environments.first?.id }
     // Read through the store so a refreshed overview replaces cached project state.
-    private var project: WatchProject? { store.overview?.projects.first { $0.id == projectId } }
-    private var models: [WatchModel] { (store.overview?.models ?? []).filter { $0.environmentId == project?.environmentId } }
+    private var project: WatchProject? { projects.first { $0.id == projectId } }
+    private var models: [WatchModel] { store.overview?.models(environmentId: project?.environmentId, projectId: project?.projectId) ?? [] }
     private var model: WatchModel? { models.first { $0.id == (modelId ?? project?.defaultModelId) } }
     var body: some View {
         NavigationStack {
             List {
                 if let project {
-                    Text("\(project.title)\n\(project.environment)").fixedSize(horizontal: false, vertical: true)
-                    if models.isEmpty { Text(project.model).font(.footnote) } else {
-                        Picker("Model", selection: Binding(get: { model?.id ?? "" }, set: { modelId = $0 })) {
-                            if model == nil { Text("Choose model").tag("") }
-                            ForEach(models) { Text($0.label).tag($0.id) }
+                    Button { projectId = nil; modelId = nil } label: {
+                        VStack(alignment: .leading) {
+                            Text(project.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                            Text(environments.count > 1 ? project.environment : "Change project").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }.accessibilityHint("Change project")
+                    if models.isEmpty { Text(project.model).font(.footnote) }
+                    else { ModelButton(model: model, fallback: "Choose model") { choosingModel = true } }
+                } else {
+                    if environments.count > 1 {
+                        Picker("Environment", selection: Binding(get: { currentEnvironment ?? "" }, set: { environmentId = $0; UserDefaults.standard.set($0, forKey: "watch.newChatEnvironment") })) {
+                            ForEach(environments, id: \.id) { Text($0.name).tag($0.id) }
                         }.pickerStyle(.navigationLink)
                     }
-                    Button("Speak", systemImage: "mic.fill") { speak = true; draft = true }
-                    Button("Type", systemImage: "keyboard") { speak = false; draft = true }
-                    Button("Change project") { projectId = nil; modelId = nil }
-                } else {
-                    ForEach(store.overview?.projects ?? []) { p in Button { projectId = p.id; modelId = nil } label: { VStack(alignment: .leading) { Text(p.title); Text(p.environment).font(.footnote) } } }
+                    ForEach(projects.filter { $0.environmentId == currentEnvironment }) { p in
+                        Button { projectId = p.id; modelId = nil } label: { Text(p.title).fixedSize(horizontal: false, vertical: true) }
+                    }
+                    if store.overview == nil { ProgressView() }
                 }
-            }.navigationTitle("New chat")
-                .onAppear {
-                    if projectId == nil, let scope = store.scope, store.overview?.projects.contains(where: { $0.id == scope }) == true { projectId = scope }
-                    #if DEBUG && targetEnvironment(simulator)
-                    if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] == "draft", projectId != nil { draft = true }
-                    #endif
+            }
+            .navigationTitle(project == nil ? "Project" : "New chat")
+            .toolbar {
+                if project != nil {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button("Type", systemImage: "keyboard") { speak = false; draft = true }
+                        Spacer()
+                        Button("Speak", systemImage: "mic.fill") { speak = true; draft = true }.tint(.green)
+                    }
                 }
-                .task { await store.refresh() }
-                .sheet(isPresented: $draft) { if let project { DraftView(route: nil, project: project, row: nil, startWithVoice: speak, model: model) } }
+            }
+            .onAppear {
+                if !pickProject, projectId == nil, let scope = store.scope, projects.contains(where: { $0.id == scope }) { projectId = scope }
+                #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] == "draft", projectId != nil { draft = true }
+                if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] == "models", projectId != nil { choosingModel = true }
+                #endif
+            }
+            .task { await store.refresh() }
+            .sheet(isPresented: $choosingModel) { ModelPickerView(models: models, selected: model?.id) { modelId = $0.id; choosingModel = false } }
+            .sheet(isPresented: $draft) { if let project { DraftView(route: nil, project: project, row: nil, startWithVoice: speak, modelId: $modelId) } }
         }
     }
 }

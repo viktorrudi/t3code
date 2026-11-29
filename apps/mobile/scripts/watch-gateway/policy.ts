@@ -29,13 +29,18 @@ export function authorize(grants: WatchGrant[], token: string, now: number) {
   if (!grant || grant.expiresAt <= now) throw new WatchError(401, "Pair your Watch again.");
   return grant;
 }
+// "*" grants every project in that environment, including ones created later.
+export function allowsProject(grant: WatchGrant, environmentId: string, projectId: string) {
+  const projects = grant.projects[environmentId];
+  return !!projects && (projects.includes("*") || projects.includes(projectId));
+}
 export function requireProject(
   grant: WatchGrant,
   environmentId: string,
   projectId: string,
   write = false,
 ) {
-  if (!grant.projects[environmentId]?.includes(projectId))
+  if (!allowsProject(grant, environmentId, projectId))
     throw new WatchError(403, "Project is not allowed for this Watch.");
   if (write && !grant.operate) throw new WatchError(403, "This Watch has read-only access.");
 }

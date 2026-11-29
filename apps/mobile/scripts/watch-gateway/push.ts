@@ -5,7 +5,7 @@ import { notificationCandidates } from "../push-hub/notifications.ts";
 import { observeCandidates, readHubState, writePrivateJson } from "../push-hub/store.ts";
 import { prepareDelivery, finishDelivery } from "../push-hub/delivery.ts";
 import { matchesCredential } from "../push-hub/api.ts";
-import { credentialHash, WatchError, type WatchGrant } from "./policy.ts";
+import { allowsProject, credentialHash, WatchError, type WatchGrant } from "./policy.ts";
 
 export async function watchPush(
   directory: string,
@@ -29,7 +29,7 @@ export async function watchPush(
   const allowed = (grant: WatchGrant | undefined, environmentId: string, threadId: string) =>
     grant !== undefined &&
     grant.expiresAt > Date.now() &&
-    grant.projects[environmentId]?.includes(projectOf(environmentId, threadId) ?? "");
+    allowsProject(grant, environmentId, projectOf(environmentId, threadId) ?? "");
   const requirePushGrant = async (token: string) => {
     const grant = (await readGrants()).find(
       (g) => g.pushCredentialHash && matchesCredential(token, g.pushCredentialHash),

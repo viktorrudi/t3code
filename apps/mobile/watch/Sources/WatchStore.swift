@@ -14,6 +14,8 @@ import WatchKit
     @Published var scope: String? = UserDefaults.standard.string(forKey: "watch.scope")
     @Published var shelf = "active"
     @Published var undo: UndoAction?
+    @Published var showNewChat = false
+    @Published var newChatPicksProject = false
     let api = WatchAPI()
     private var refreshInFlight = false
     private var setupGeneration = 0
@@ -102,6 +104,11 @@ import WatchKit
             else { undo = nil }
             await refresh()
         } catch { self.error = error.localizedDescription }
+    }
+    /// Complications open `t3watch://new-chat`, which goes straight to the project list.
+    func open(_ url: URL) {
+        guard paired, url.scheme == "t3watch" else { return }
+        if url.host == "new-chat" { path = []; newChatPicksProject = true; showNewChat = true }
     }
     func openNotification(_ route: ChatRoute) {
         guard paired else { return }
