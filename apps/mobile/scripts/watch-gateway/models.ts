@@ -1,4 +1,7 @@
+import * as DateTime from "effect/DateTime";
 import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
@@ -35,6 +38,7 @@ export function watchModels(
           model: m.slug,
           name: m.shortName ?? m.name,
           provider,
+          driver: String(p.driver),
           label: `${m.shortName ?? m.name} · ${provider}`,
           favorite: favorites.some((f) => f.provider === p.instanceId && f.model === m.slug),
           legacy: !!m.isLegacy || !!hidden[p.instanceId]?.hiddenModels.includes(m.slug),
@@ -74,4 +78,25 @@ export function replyModel(
   return picked.instanceId === current.instanceId
     ? { ...current, model: picked.model }
     : { instanceId: picked.instanceId, model: picked.model };
+}
+type UsedThread = Pick<
+  OrchestrationV2ThreadShell,
+  | "projectId"
+  | "lineage"
+  | "delegatedFrom"
+  | "archivedAt"
+  | "modelSelection"
+  | "createdAt"
+  | "latestUserAuthoredMessageAt"
+>;
+// Only chats the user started count: agents launch subagents and delegated tasks on other models.
+export function lastUsed(threads: Iterable<UsedThread>, projectId: string) {
+  let latest: { at: number; selection: UsedThread["modelSelection"] } | undefined;
+  for (const t of threads) {
+    if (t.projectId !== projectId || t.archivedAt || t.delegatedFrom) continue;
+    if (!isListedThreadLineage(t.lineage)) continue;
+    const at = DateTime.toEpochMillis(t.latestUserAuthoredMessageAt ?? t.createdAt);
+    if (!latest || at > latest.at) latest = { at, selection: t.modelSelection };
+  }
+  return latest;
 }

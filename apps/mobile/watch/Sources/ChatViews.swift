@@ -6,6 +6,7 @@ struct OverviewView: View {
     @State private var scopeSheet = false
     @State private var snooze: ChatRow?
     @State private var details: ChatRow?
+    @State private var quickSettings = false
     var body: some View {
         List {
             if let error = store.error { Text(error).font(.footnote).foregroundStyle(.orange); Button("Retry") { Task { await store.refresh() } } }
@@ -13,7 +14,7 @@ struct OverviewView: View {
             if store.loading && store.overview == nil { ProgressView("Loading chats") }
             if let overview = store.overview, overview.items.isEmpty { Text("No \(store.shelf == "active" ? "active" : store.shelf) chats in this scope.").foregroundStyle(.secondary) }
             ForEach(store.overview?.items ?? []) { row in
-                NavigationLink(value: row.route) { ChatRowView(row: row) }
+                NavigationLink(value: row.route) { ChatRowView(row: row, icon: store.overview?.project(row.environmentId, row.projectId)?.icon) }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
                         if row.canWrite && row.shelf == "snoozed" { Button("Wake", systemImage: "sun.max") { Task { await store.changeShelf(row, action: "wake") } }.tint(.orange) }
                         else if row.canSnooze && row.shelf == "active" { Button("Snooze", systemImage: "moon") { snooze = row }.tint(.orange) }
@@ -30,6 +31,7 @@ struct OverviewView: View {
                 Button("Snoozed \(store.overview?.counts.snoozed ?? 0)", systemImage: "moon") { selectShelf("snoozed") }
                 Button("Settled \(store.overview?.counts.settled ?? 0)", systemImage: "checkmark.circle") { selectShelf("settled") }
             } else { Button("Back to active chats") { selectShelf("active") } }
+            Button("Quick chat defaults", systemImage: "bolt.fill") { quickSettings = true }
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
             Button("Enable notifications", systemImage: "bell") { Task { await store.enableNotifications() } }
             Button("Disconnect Watch", role: .destructive) { store.forget() }
@@ -41,6 +43,8 @@ struct OverviewView: View {
         }
         .sheet(isPresented: $scopeSheet) { ScopeView() }
         .sheet(isPresented: $store.showNewChat) { NewChatView(pickProject: store.newChatPicksProject) }
+        .sheet(isPresented: $store.showQuickChat) { QuickChatView() }
+        .sheet(isPresented: $quickSettings) { QuickSettingsView() }
         #if DEBUG && targetEnvironment(simulator)
         // Simulator checks open screens through SIMCTL_CHILD_T3_WATCH_SIMULATOR_{NEW_CHAT,URL,CHAT}.
         .onAppear {
@@ -71,21 +75,37 @@ struct OverviewView: View {
 }
 struct ChatRowView: View {
     let row: ChatRow
+    var icon: ProjectIcon?
     @ScaledMetric(relativeTo: .body) private var titleSize = 16.0
+    private var children: [ChildChat] { row.children ?? [] }
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 8) {
-                Text(String(row.project.prefix(1))).font(.caption.bold()).frame(width: 22, height: 22).background(.indigo, in: RoundedRectangle(cornerRadius: 6))
-                Image(systemName: row.symbol).foregroundStyle(row.status == "approval" || row.status == "input" ? .orange : row.status == "failed" ? .red : .green)
-                    .overlay(alignment: .bottomTrailing) { if !row.live { Image(systemName: "clock.fill").font(.system(size: 8)).background(.black, in: Circle()) } }
+                ProjectBadge(icon: icon, title: row.project)
+                StatusIcon(status: row.status, live: row.live)
             }.frame(width: 22)
             VStack(alignment: .leading, spacing: 5) {
                 Text(row.title).font(.system(size: titleSize, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                 if row.shelf == "snoozed", let wake = row.wake { Text("Wakes \(wake)").font(.footnote).foregroundStyle(.secondary) }
+                if children.contains(where: { $0.shelf != "settled" }) { ChildSummary(children: children.filter { $0.shelf != "settled" }) }
             }
         }.padding(.vertical, 10).frame(minHeight: 64, alignment: .top)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(row.title). \(row.stateLabel). \(row.project) on \(row.environment). \(row.live ? "" : "Offline, updated \(row.asOf)")")
+            .accessibilityLabel("\(row.title). \(row.stateLabel). \(row.project) on \(row.environment). \(children.isEmpty ? "" : "\(children.count) nested chats. ")\(row.live ? "" : "Offline, updated \(row.asOf)")")
+    }
+}
+/// One line under a parent: how many nested chats, and how many are working or need you.
+struct ChildSummary: View {
+    let children: [ChildChat]
+    var body: some View {
+        let working = children.filter { $0.status == "working" }.count
+        let attention = children.filter { ChatStatus.needsYou($0.status) || $0.status == "failed" }.count
+        HStack(spacing: 4) {
+            Image(systemName: "arrow.turn.down.right")
+            Text("\(children.count)")
+            if working > 0 { Image(systemName: "gearshape.fill").foregroundStyle(.blue); Text("\(working)") }
+            if attention > 0 { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange); Text("\(attention)") }
+        }.font(.footnote).foregroundStyle(.secondary)
     }
 }
 struct ScopeView: View {
@@ -96,9 +116,7 @@ struct ScopeView: View {
             List {
                 Button { store.choose(nil); dismiss() } label: { Label("All projects", systemImage: store.scope == nil ? "checkmark" : "square.grid.2x2") }
                 ForEach(store.overview?.projects ?? []) { project in
-                    Button { store.choose(project.id); dismiss() } label: {
-                        VStack(alignment: .leading) { Text(project.title).fixedSize(horizontal: false, vertical: true); Text(project.environment).font(.footnote).foregroundStyle(.secondary); if store.scope == project.id { Image(systemName: "checkmark") } }
-                    }
+                    Button { store.choose(project.id); dismiss() } label: { ProjectRow(project: project, subtitle: project.environment, selected: store.scope == project.id) }
                 }
             }.navigationTitle("Projects")
         }
@@ -116,6 +134,7 @@ struct DetailsView: View {
     let row: ChatRow
     @EnvironmentObject var store: WatchStore
     @State private var snooze = false
+    private var model: WatchModel? { store.overview?.models?.first { $0.id == row.modelId } }
     var body: some View {
         NavigationStack {
             List {
@@ -125,8 +144,9 @@ struct DetailsView: View {
                     if row.shelf == "snoozed" { Button("Wake now", systemImage: "sun.max") { Task { await store.changeShelf(row, action: "wake") } } }
                     else if row.canSnooze { Button("Snooze…", systemImage: "moon") { snooze = true } }
                 }
-                Text(row.stateLabel)
-                Text("\(row.project)\n\(row.environment)\n\(row.model)")
+                Label { Text(row.stateLabel) } icon: { StatusIcon(status: row.status, live: row.live) }
+                Label { Text("\(row.project)\n\(row.environment)") } icon: { ProjectBadge(icon: store.overview?.project(row.environmentId, row.projectId)?.icon, title: row.project) }
+                Label { Text(model?.title ?? row.model) } icon: { ProviderBadge(driver: model?.driver) }
                 Text("\(row.shelf.capitalized) · updated \(row.asOf)").font(.footnote)
                 if row.canWrite { if row.shelf != "snoozed" && !row.canSnooze { Text("Snooze is unavailable while this chat needs attention or is starting.").font(.footnote) } }
                 else { Text(row.live ? "Read-only access" : "Offline. Writes are unavailable.") }
@@ -155,7 +175,12 @@ struct ConversationView: View {
                 if let failure { Text(failure).foregroundStyle(.orange); Button("Retry") { Task { await load() } } }
                 if let c = conversation {
                     Text(c.row.live && failure == nil ? "Updated \(c.row.asOf)" : "Cached · as of \(c.row.asOf)").font(.footnote).foregroundStyle(.secondary)
-                    if ["approval", "input", "request", "failed", "limited"].contains(c.row.status) { Label(c.row.stateLabel, systemImage: c.row.symbol).padding(8).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10)) }
+                    if let parent = c.row.parent {
+                        NavigationLink(value: ChatRoute(environmentId: parent.environmentId, threadId: parent.threadId, title: c.row.parentTitle ?? "Parent chat")) {
+                            Label("\(parent.kind == "delegated" ? "Delegated by" : parent.kind == "side chat" ? "Side chat of" : "Subagent of") \(c.row.parentTitle ?? "parent chat")", systemImage: "arrow.turn.left.up").font(.footnote)
+                        }
+                    }
+                    if ["approval", "input", "request", "failed", "limited"].contains(c.row.status) { Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status) }.padding(8).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10)) }
                     if c.nextCursor != nil { Button("Earlier messages") { Task { await load(earlier: true) } }.disabled(busy) }
                     ForEach(c.messages) { message in
                         VStack(alignment: .leading, spacing: 5) {
@@ -164,7 +189,15 @@ struct ConversationView: View {
                         }
                     }
                     if c.messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
-                    Text(c.row.stateLabel).font(.footnote).foregroundStyle(.secondary)
+                    Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status, live: c.row.live) }.font(.footnote).foregroundStyle(.secondary)
+                    if let children = c.row.children, !children.isEmpty {
+                        let open = children.filter { $0.shelf != "settled" }, settled = children.filter { $0.shelf == "settled" }
+                        Text("Subagents and delegated chats").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+                        ForEach(open) { ChildChatLink(child: $0) }
+                        if !settled.isEmpty {
+                            NavigationLink { List { ForEach(settled) { ChildChatLink(child: $0) } }.navigationTitle("Settled") } label: { Label("Settled \(settled.count)", systemImage: "checkmark.circle").font(.footnote) }
+                        }
+                    }
                     if c.row.live && !c.row.canWrite { Text("This chat is read-only from this Watch.").font(.footnote) }
                 } else if failure == nil { ProgressView("Opening on \(route.environmentId)") }
                 Color.clear.frame(height: 1).id("bottom")
@@ -214,6 +247,20 @@ struct ConversationView: View {
             } else {
                 conversation?.row = conversation!.row.cached
                 store.gatewayAvailable = false
+            }
+        }
+    }
+}
+struct ChildChatLink: View {
+    let child: ChildChat
+    var body: some View {
+        NavigationLink(value: child.route) {
+            HStack(alignment: .top, spacing: 6) {
+                StatusIcon(status: child.status)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(child.title).font(.footnote).lineLimit(3)
+                    Text(child.kind == "delegated" ? "Delegated · \(child.environment)" : child.kind.capitalized).font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -293,7 +340,7 @@ struct ModelButton: View {
     var body: some View {
         Button(action: action) {
             HStack {
-                Image(systemName: "cpu").foregroundStyle(.secondary)
+                ProviderBadge(driver: model?.driver, size: 22)
                 VStack(alignment: .leading) {
                     Text(model?.title ?? fallback).lineLimit(2)
                     Text(model?.providerName ?? "Choose model").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
@@ -333,9 +380,12 @@ struct ModelPickerView: View {
                 }
             }.navigationTitle(provider.name)
         } label: {
+            HStack(spacing: 8) {
+            ProviderBadge(driver: provider.models.first?.driver, size: 22)
             VStack(alignment: .leading) {
                 Text(provider.name).lineLimit(2)
                 Text(current?.title ?? (favorites.isEmpty ? "\(provider.models.count) models" : favorites.map(\.title).joined(separator: ", "))).font(.footnote).foregroundStyle(current == nil ? Color.secondary : Color.green).lineLimit(2)
+            }
             }
         }
     }
@@ -350,21 +400,57 @@ struct ModelPickerView: View {
         }
     }
 }
+struct ProjectRow: View {
+    let project: WatchProject
+    var subtitle: String?
+    var selected = false
+    var body: some View {
+        HStack(spacing: 8) {
+            ProjectBadge(icon: project.icon, title: project.title, size: 26)
+            VStack(alignment: .leading) {
+                Text(project.title).fixedSize(horizontal: false, vertical: true)
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 0)
+            if selected { Image(systemName: "checkmark").foregroundStyle(.green) }
+        }
+    }
+}
+/// Environment choice, then that environment's projects ("No project" first, then most recently used).
+struct ProjectList: View {
+    let projects: [WatchProject]
+    let selected: String?
+    let choose: (WatchProject) -> Void
+    @State private var environmentId: String?
+    private var environments: [(id: String, name: String)] {
+        var seen = Set<String>()
+        return projects.filter { seen.insert($0.environmentId).inserted }.map { ($0.environmentId, $0.environment) }
+    }
+    private var current: String? {
+        let wanted = environmentId ?? projects.first { $0.id == selected }?.environmentId ?? UserDefaults.standard.string(forKey: "watch.newChatEnvironment")
+        return environments.contains { $0.id == wanted } ? wanted : environments.first?.id
+    }
+    var body: some View {
+        if environments.count > 1 {
+            Picker(selection: Binding(get: { current ?? "" }, set: { environmentId = $0; UserDefaults.standard.set($0, forKey: "watch.newChatEnvironment") })) {
+                ForEach(environments, id: \.id) { Label($0.name, systemImage: "desktopcomputer").tag($0.id) }
+            } label: { Label("Environment", systemImage: "desktopcomputer") }.pickerStyle(.navigationLink)
+        }
+        ForEach(projects.filter { $0.environmentId == current }) { p in
+            Button { choose(p) } label: { ProjectRow(project: p, selected: p.id == selected) }
+        }
+    }
+}
 struct NewChatView: View {
     var pickProject = false
     @EnvironmentObject var store: WatchStore
     @State private var projectId: String?
     @State private var modelId: String?
-    @State private var environmentId = UserDefaults.standard.string(forKey: "watch.newChatEnvironment")
     @State private var speak = false
     @State private var draft = false
     @State private var choosingModel = false
     private var projects: [WatchProject] { store.overview?.projects ?? [] }
-    private var environments: [(id: String, name: String)] {
-        var seen = Set<String>()
-        return projects.filter { seen.insert($0.environmentId).inserted }.map { ($0.environmentId, $0.environment) }
-    }
-    private var currentEnvironment: String? { environments.contains { $0.id == environmentId } ? environmentId : environments.first?.id }
+    private var multipleEnvironments: Bool { Set(projects.map(\.environmentId)).count > 1 }
     // Read through the store so a refreshed overview replaces cached project state.
     private var project: WatchProject? { projects.first { $0.id == projectId } }
     private var models: [WatchModel] { store.overview?.models(environmentId: project?.environmentId, projectId: project?.projectId) ?? [] }
@@ -374,22 +460,12 @@ struct NewChatView: View {
             List {
                 if let project {
                     Button { projectId = nil; modelId = nil } label: {
-                        VStack(alignment: .leading) {
-                            Text(project.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                            Text(environments.count > 1 ? project.environment : "Change project").font(.footnote).foregroundStyle(.secondary)
-                        }
+                        ProjectRow(project: project, subtitle: multipleEnvironments ? project.environment : "Change project")
                     }.accessibilityHint("Change project")
                     if models.isEmpty { Text(project.model).font(.footnote) }
                     else { ModelButton(model: model, fallback: "Choose model") { choosingModel = true } }
                 } else {
-                    if environments.count > 1 {
-                        Picker("Environment", selection: Binding(get: { currentEnvironment ?? "" }, set: { environmentId = $0; UserDefaults.standard.set($0, forKey: "watch.newChatEnvironment") })) {
-                            ForEach(environments, id: \.id) { Text($0.name).tag($0.id) }
-                        }.pickerStyle(.navigationLink)
-                    }
-                    ForEach(projects.filter { $0.environmentId == currentEnvironment }) { p in
-                        Button { projectId = p.id; modelId = nil } label: { Text(p.title).fixedSize(horizontal: false, vertical: true) }
-                    }
+                    ProjectList(projects: projects, selected: nil) { projectId = $0.id; modelId = nil }
                     if store.overview == nil { ProgressView() }
                 }
             }
@@ -404,7 +480,10 @@ struct NewChatView: View {
                 }
             }
             .onAppear {
-                if !pickProject, projectId == nil, let scope = store.scope, projects.contains(where: { $0.id == scope }) { projectId = scope }
+                // The filtered project wins; otherwise start where the last Watch chat started.
+                if !pickProject, projectId == nil {
+                    projectId = [store.scope, store.lastProject].compactMap { $0 }.first { id in projects.contains { $0.id == id } }
+                }
                 #if DEBUG && targetEnvironment(simulator)
                 if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] == "draft", projectId != nil { draft = true }
                 if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] == "models", projectId != nil { choosingModel = true }

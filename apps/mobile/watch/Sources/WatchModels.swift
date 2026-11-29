@@ -6,19 +6,11 @@ struct ChatRow: Codable, Identifiable, Hashable {
     let wake: String?
     let modelId: String?
     var live, canWrite, canSnooze: Bool
+    var children: [ChildChat]?
+    let parent: ParentChat?
+    let parentTitle: String?
     var route: ChatRoute { ChatRoute(environmentId: environmentId, threadId: threadId, title: title) }
-    var symbol: String {
-        switch status {
-        case "approval": return "hand.raised.fill"
-        case "input": return "questionmark.bubble.fill"
-        case "request": return "person.crop.circle.badge.questionmark"
-        case "working": return "gearshape.fill"
-        case "waiting": return "pause.circle"
-        case "failed": return "exclamationmark.triangle.fill"
-        case "limited": return "hourglass"
-        default: return "checkmark.circle"
-        }
-    }
+    var symbol: String { ChatStatus.symbol(status) }
     var stateLabel: String {
         switch status {
         case "approval": return "Needs approval on iPhone or Mac"
@@ -32,6 +24,28 @@ struct ChatRow: Codable, Identifiable, Hashable {
         }
     }
 }
+/// Status icons and colors shared by chat rows, nested chats and details.
+enum ChatStatus {
+    static func symbol(_ status: String) -> String {
+        switch status {
+        case "approval": return "hand.raised.fill"
+        case "input": return "questionmark.bubble.fill"
+        case "request": return "person.crop.circle.badge.questionmark"
+        case "working": return "gearshape.fill"
+        case "waiting": return "pause.circle"
+        case "failed": return "exclamationmark.triangle.fill"
+        case "limited": return "hourglass"
+        default: return "checkmark.circle"
+        }
+    }
+    static func needsYou(_ status: String) -> Bool { ["approval", "input", "request"].contains(status) }
+}
+/// A subagent, side chat or delegated task shown inside its parent chat.
+struct ChildChat: Codable, Identifiable, Hashable {
+    let id, environmentId, threadId, environment, title, status, kind, shelf: String
+    var route: ChatRoute { ChatRoute(environmentId: environmentId, threadId: threadId, title: title) }
+}
+struct ParentChat: Codable, Hashable { let environmentId, threadId, kind: String }
 struct ChatRoute: Codable, Hashable, Sendable {
     let environmentId, threadId, title: String
     var key: String { "\(environmentId):\(threadId)" }
@@ -41,18 +55,21 @@ struct WatchProject: Codable, Identifiable, Hashable {
     let id, environmentId, projectId, title, environment, model: String
     let defaultModelId: String?
     let disabledProviders: [String]?
+    let icon: ProjectIcon?
     let canCreate: Bool
 }
 extension Overview {
+    func project(_ environmentId: String, _ projectId: String) -> WatchProject? { projects.first { $0.environmentId == environmentId && $0.projectId == projectId } }
     /// Models the project may use; projects can turn providers off.
     func models(environmentId: String?, projectId: String?) -> [WatchModel] {
         let disabled = projects.first { $0.environmentId == environmentId && $0.projectId == projectId }?.disabledProviders ?? []
         return (models ?? []).filter { $0.environmentId == environmentId && !disabled.contains($0.instanceId) }
     }
 }
+struct ProjectIcon: Codable, Hashable { let symbol, text, color: String? }
 struct WatchModel: Codable, Identifiable, Hashable {
     let id, environmentId, instanceId, model, label: String
-    let name, provider: String?
+    let name, provider, driver: String?
     let favorite: Bool?
     var title: String { name ?? label }
     var providerName: String { provider ?? "Models" }

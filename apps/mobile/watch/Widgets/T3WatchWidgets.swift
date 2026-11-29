@@ -37,6 +37,9 @@ struct OpenWidget: Widget {
 struct NewChatWidget: Widget {
     var body: some WidgetConfiguration { shortcut(kind: "new-chat", symbol: "plus.bubble.fill", title: "New chat", summary: "Pick a project and start a chat.", url: "t3watch://new-chat") }
 }
+struct QuickChatWidget: Widget {
+    var body: some WidgetConfiguration { shortcut(kind: "quick-chat", symbol: "mic.fill", title: "Quick chat", summary: "Dictate, then start a chat with your Quick chat defaults.", url: "t3watch://quick-chat") }
+}
 @main struct T3WatchWidgets: WidgetBundle {
-    var body: some Widget { OpenWidget(); NewChatWidget() }
+    var body: some Widget { OpenWidget(); NewChatWidget(); QuickChatWidget() }
 }

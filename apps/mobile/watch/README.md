@@ -52,7 +52,7 @@ Transfer the setup JSON through the companion iPhone's Settings → Notification
 
 ## Complications
 
-The `T3WatchWidgets` WidgetKit extension (`Widgets/`) is embedded in the Watch app and offers two complications: **T3 Code** opens the chat list and **New chat** opens the project list. Both use the `t3watch://` URL scheme declared in `Info.plist`.
+The `T3WatchWidgets` WidgetKit extension (`Widgets/`) is embedded in the Watch app and offers three complications: **T3 Code** opens the chat list, **New chat** opens the project list, and **Quick chat** starts dictation and then offers Start chat with the project and model from Quick chat defaults (set in the chat list menu; unset follows the last Watch chat's project). All use the `t3watch://` URL scheme declared in `Info.plist`.
 
 ## Direct Watch Notifications
 
@@ -72,4 +72,4 @@ Before relying on the app:
 4. With the phone powered off, test HTTPS browsing, replies and direct notification taps on Wi-Fi and cellular.
 5. Measure Czech and English transcription quality and stop-to-draft latency on real Ultra recordings. The current capture settings are a candidate, not a measured quality claim.
 
-New chats follow each environment's thread mode, model defaults and per-project provider settings; a `t3.json` thread mode is not read because the gateway has no filesystem scope. Container launch, cloud transcription selection, custom project images, the full locale set and guarded undo across concurrent clients need integration before the complete approved acceptance matrix can pass. Approval execution remains on iPhone or Mac, as designed. No App Store or TestFlight upload is performed by the gateway or project generator.
+Subagents, side chats and delegated tasks appear inside their parent chat, as in the iPhone list; a delegated task whose parent the Watch cannot list keeps its own row. New chats preselect the model of the project's last user-started chat, and projects are ordered by recent use. New chats follow each environment's thread mode, model defaults and per-project provider settings; a `t3.json` thread mode is not read because the gateway has no filesystem scope. Container launch, cloud transcription selection, custom project images, the full locale set and guarded undo across concurrent clients need integration before the complete approved acceptance matrix can pass. Approval execution remains on iPhone or Mac, as designed. No App Store or TestFlight upload is performed by the gateway or project generator.

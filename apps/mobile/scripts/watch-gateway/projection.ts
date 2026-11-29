@@ -42,16 +42,23 @@ export function projectRows(
   };
   return sortActiveThreadsByOrderKey(scoped)
     .filter(
-      (t) =>
-        !t.deletedAt &&
-        !t.archivedAt &&
-        isListedThreadLineage(t.lineage) &&
-        allowsProject(grant, environmentId, t.projectId),
+      (t) => !t.deletedAt && !t.archivedAt && allowsProject(grant, environmentId, t.projectId),
     )
     .map((t) => {
       const project = projects.find((p) => p.id === t.projectId);
       const status = resolveThreadListV2RowStatus(t);
       const snoozed = effectiveSnoozed(t, { now });
+      const parent = !isListedThreadLineage(t.lineage)
+        ? t.lineage.parentThreadId && {
+            environmentId,
+            threadId: String(t.lineage.parentThreadId),
+            kind: t.lineage.sideChat ? "side chat" : "subagent",
+          }
+        : t.delegatedFrom && {
+            environmentId: String(t.delegatedFrom.environmentId),
+            threadId: String(t.delegatedFrom.threadId),
+            kind: "delegated",
+          };
       return {
         id: `${environmentId}:${t.id}`,
         environmentId,
@@ -71,10 +78,40 @@ export function projectRows(
         canWrite: grant.operate && live,
         canSnooze: grant.operate && live && canSnooze(t, { now }),
         priority: priority[status],
+        parent: parent || null,
       };
     })
     .sort((a, b) => a.priority - b.priority);
 }
 export function revision(value: unknown) {
   return credentialHash(JSON.stringify(value)).slice(0, 24);
+}
+type Row = ReturnType<typeof projectRows>[number];
+// As in the iPhone list, subagents, side chats and delegated tasks sit under a parent the Watch can
+// list. A child whose parent is missing keeps its own row so its work stays reachable. Subagents
+// never have a row of their own.
+export function nestChildren(rows: readonly Row[]) {
+  const ids = new Set(rows.map((r) => r.id));
+  const nested = (r: Row) =>
+    !!r.parent && ids.has(`${r.parent.environmentId}:${r.parent.threadId}`);
+  const children = new Map<string, Row[]>();
+  for (const r of rows.filter(nested)) {
+    const key = `${r.parent!.environmentId}:${r.parent!.threadId}`;
+    children.set(key, [...(children.get(key) ?? []), r]);
+  }
+  return rows
+    .filter((r) => !nested(r) && (!r.parent || r.parent.kind === "delegated"))
+    .map((r) => ({
+      ...r,
+      children: (children.get(r.id) ?? []).map((c) => ({
+        id: c.id,
+        environmentId: c.environmentId,
+        threadId: c.threadId,
+        environment: c.environment,
+        title: c.title,
+        status: c.status,
+        kind: c.parent!.kind,
+        shelf: c.shelf,
+      })),
+    }));
 }

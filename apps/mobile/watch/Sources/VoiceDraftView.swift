@@ -60,6 +60,8 @@ struct DraftView: View {
     let row: ChatRow?
     let startWithVoice: Bool
     @Binding var modelId: String?
+    var draftKey: String?
+    var changeProject: (() -> Void)?
     @EnvironmentObject var store: WatchStore
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -74,11 +76,12 @@ struct DraftView: View {
     @State private var upload: Task<Void, Never>?
     @State private var choosingModel = false
     @FocusState private var editing: Bool
-    private var key: String { route?.key ?? "new:\(project?.id ?? "")" }
+    private var key: String { draftKey ?? route?.key ?? "new:\(project?.id ?? "")" }
+    private var hasText: Bool { !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var destination: String { row.map { "\($0.title)\n\($0.project) · \($0.environment)" } ?? project.map { "\($0.title) · \($0.environment)" } ?? route?.title ?? "Choose project" }
     private var models: [WatchModel] { store.overview?.models(environmentId: route?.environmentId ?? project?.environmentId, projectId: row?.projectId ?? project?.projectId) ?? [] }
     private var model: WatchModel? { models.first { $0.id == (modelId ?? row?.modelId ?? project?.defaultModelId) } }
-    private var voiceDestination: String { "\(route?.environmentId ?? project?.environmentId ?? "") · local T3 speech" }
+    private var voiceDestination: String { "\(row?.environment ?? project?.environment ?? route?.environmentId ?? "your Mac") · local T3 speech" }
     private var awaitingRequest: Bool { ["approval", "input", "request"].contains(row?.status ?? "") }
     // Cached state goes stale; the gateway decides, and a failed send keeps the draft with its error.
     private var canSend: Bool { draftSetup == store.api.setup && (route != nil ? !awaitingRequest : project != nil) }
@@ -87,7 +90,14 @@ struct DraftView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(destination).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    if let changeProject, let project {
+                        Button(action: changeProject) { ProjectRow(project: project, subtitle: project.environment) }.disabled(busy).accessibilityHint("Change project")
+                    } else { Text(destination).font(.headline).fixedSize(horizontal: false, vertical: true) }
+                    // The send action leads once there is text, so a dictated chat starts in one tap.
+                    if hasText && !recorder.recording {
+                        Button { Task { await send() } } label: { Label(sendLabel, systemImage: route == nil ? "paperplane.fill" : "arrow.up.circle.fill").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent).tint(.green).disabled(!canSend || busy)
+                    }
                     if !models.isEmpty { ModelButton(model: model, fallback: row?.model ?? "Choose model") { choosingModel = true }.disabled(busy) }
                     if voice {
                         if !consent {
@@ -116,7 +126,6 @@ struct DraftView: View {
                         Text(draft.text).fixedSize(horizontal: false, vertical: true)
                         if let metadata = draft.transcriptDestination { Text("Transcribed on \(metadata)").font(.footnote) }
                         if awaitingRequest { Text("Answer the pending request on iPhone or Mac first.").font(.footnote).foregroundStyle(.orange) }
-                        Button(sendLabel) { Task { await send() } }.tint(.green).disabled(!canSend || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy || recorder.recording)
                         Button("Re-record", systemImage: "mic") { beginVoice() }.disabled(busy)
                         Button("Discard draft", role: .destructive) { recorder.discard(); draft = Draft(); store.clearDraft(key); dismiss() }.disabled(busy)
                     }
@@ -175,6 +184,7 @@ struct DraftView: View {
             let sent: Sent = try await store.api.post(endpoint, payload)
             guard draftSetup == store.api.setup else { return }
             let title = route?.title ?? draft.text
+            if route == nil, let project { store.lastProject = project.id }
             draft = Draft(); store.clearDraft(key); recorder.discard()
             store.path = [ChatRoute(environmentId: sent.environmentId, threadId: sent.threadId, title: title)]
             dismiss(); await store.refresh()

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { launchModel, replyModel } from "./models.ts";
+import * as DateTime from "effect/DateTime";
+import { lastUsed, launchModel, replyModel } from "./models.ts";
+import { nestChildren } from "./projection.ts";
 
 const option = (instanceId: string, model: string) => ({
   id: `mac:${instanceId}:${model}`,
@@ -8,6 +10,7 @@ const option = (instanceId: string, model: string) => ({
   model,
   name: model,
   provider: instanceId,
+  driver: instanceId,
   label: model,
   favorite: false,
 });
@@ -56,5 +59,60 @@ describe("Watch reply model", () => {
     ],
   ])("%s", (_, picked, expected) => {
     expect(replyModel(current, picked)).toEqual(expected);
+  });
+});
+
+describe("Watch last-used model", () => {
+  const thread = (model: string, at: number, extra: object = {}) => ({
+    projectId: "p",
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "t" },
+    archivedAt: null,
+    modelSelection: { instanceId: "claude", model },
+    createdAt: DateTime.makeUnsafe(0),
+    latestUserAuthoredMessageAt: DateTime.makeUnsafe(at),
+    ...extra,
+  });
+  it("ignores agent-started chats and other projects", () => {
+    const used = lastUsed(
+      [
+        thread("haiku", 1),
+        thread("sonnet", 2),
+        thread("opus", 3, { delegatedFrom: { environmentId: "e", threadId: "x", title: "x" } }),
+        thread("opus", 4, {
+          lineage: { parentThreadId: "t", relationshipToParent: "subagent", rootThreadId: "t" },
+        }),
+        thread("opus", 5, { projectId: "other" }),
+        thread("opus", 6, { archivedAt: DateTime.makeUnsafe(7) }),
+      ] as never,
+      "p",
+    );
+    expect(used?.selection.model).toBe("sonnet");
+  });
+});
+
+describe("Watch chat nesting", () => {
+  const row = (id: string, parent: { threadId: string; kind: string } | null) =>
+    ({
+      id: `e:${id}`,
+      environmentId: "e",
+      threadId: id,
+      title: id,
+      status: "ready",
+      shelf: "active",
+      environment: "Mac",
+      parent: parent && { environmentId: "e", ...parent },
+    }) as never;
+  it("folds children under a listed parent and keeps orphaned delegated work", () => {
+    const rows = nestChildren([
+      row("parent", null),
+      row("sub", { threadId: "parent", kind: "subagent" }),
+      row("task", { threadId: "parent", kind: "delegated" }),
+      row("orphan-task", { threadId: "gone", kind: "delegated" }),
+      row("orphan-sub", { threadId: "gone", kind: "subagent" }),
+    ]);
+    expect(rows.map((r) => [r.threadId, r.children.map((c) => c.threadId)])).toEqual([
+      ["parent", ["sub", "task"]],
+      ["orphan-task", []],
+    ]);
   });
 });

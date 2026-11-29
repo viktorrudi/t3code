@@ -16,6 +16,15 @@ import WatchKit
     @Published var undo: UndoAction?
     @Published var showNewChat = false
     @Published var newChatPicksProject = false
+    @Published var showQuickChat = false
+    /// Where the last chat from this Watch started; new chats start there.
+    var lastProject: String? {
+        get { UserDefaults.standard.string(forKey: "watch.lastProject") }
+        set { UserDefaults.standard.set(newValue, forKey: "watch.lastProject") }
+    }
+    /// Quick chat defaults; nil follows the last-used project and that project's model.
+    @Published var quickProject: String? = UserDefaults.standard.string(forKey: "watch.quick.project") { didSet { UserDefaults.standard.set(quickProject, forKey: "watch.quick.project") } }
+    @Published var quickModel: String? = UserDefaults.standard.string(forKey: "watch.quick.model") { didSet { UserDefaults.standard.set(quickModel, forKey: "watch.quick.model") } }
     let api = WatchAPI()
     private var refreshInFlight = false
     private var setupGeneration = 0
@@ -105,10 +114,11 @@ import WatchKit
             await refresh()
         } catch { self.error = error.localizedDescription }
     }
-    /// Complications open `t3watch://new-chat`, which goes straight to the project list.
+    /// Complications open `t3watch://new-chat` (the project list) and `t3watch://quick-chat` (dictation).
     func open(_ url: URL) {
         guard paired, url.scheme == "t3watch" else { return }
-        if url.host == "new-chat" { path = []; newChatPicksProject = true; showNewChat = true }
+        if url.host == "new-chat" { path = []; showQuickChat = false; newChatPicksProject = true; showNewChat = true }
+        if url.host == "quick-chat" { path = []; showNewChat = false; showQuickChat = true }
     }
     func openNotification(_ route: ChatRoute) {
         guard paired else { return }
@@ -137,6 +147,8 @@ import WatchKit
         overview = nil
         path = []
         scope = nil
+        quickProject = nil
+        quickModel = nil
         shelf = "active"
         undo = nil
         gatewayAvailable = false

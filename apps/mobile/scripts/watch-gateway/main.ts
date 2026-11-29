@@ -25,10 +25,10 @@ import { updateNotificationThreads } from "../push-hub/shell.ts";
 import { writePrivateJson } from "../push-hub/store.ts";
 import { watchPush } from "./push.ts";
 import { commandRunner } from "./commands.ts";
-import { launchModel, replyModel, watchModels } from "./models.ts";
+import { lastUsed, launchModel, replyModel, watchModels } from "./models.ts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
-import { projectRows, revision } from "./projection.ts";
+import { nestChildren, projectRows, revision } from "./projection.ts";
 import {
   allowsProject,
   authorize,
@@ -70,6 +70,50 @@ type Environment = {
   server?: ServerConfig;
   asOf: string;
 };
+const iconSymbols: Record<string, string> = {
+  folder: "folder.fill",
+  "folder-code": "folder.fill",
+  code: "chevron.left.forwardslash.chevron.right",
+  terminal: "terminal.fill",
+  globe: "globe",
+  rocket: "paperplane.fill",
+  book: "book.fill",
+  "book-open": "book.fill",
+  star: "star.fill",
+  heart: "heart.fill",
+  zap: "bolt.fill",
+  box: "shippingbox.fill",
+  package: "shippingbox.fill",
+  briefcase: "briefcase.fill",
+  house: "house.fill",
+  home: "house.fill",
+  smartphone: "iphone",
+  watch: "applewatch",
+  bot: "cpu",
+  brain: "brain",
+  wrench: "wrench.fill",
+  settings: "gearshape.fill",
+  database: "cylinder.fill",
+  server: "server.rack",
+  palette: "paintpalette.fill",
+  music: "music.note",
+  camera: "camera.fill",
+};
+// The Watch cannot draw Lucide icons, so common ones map to SF Symbols and the rest to a monogram.
+function projectIcon(p: OrchestrationProjectShell, scratch: boolean) {
+  const icon = p.projectIcon;
+  const monogram =
+    p.title
+      .replace(/[^\p{L}\p{N}]/gu, "")
+      .slice(0, 1)
+      .toUpperCase() || "?";
+  if (scratch) return { symbol: "tray.fill", text: null, color: "gray" };
+  if (icon?.kind === "emoji") return { symbol: null, text: icon.emoji, color: null };
+  if (icon?.kind === "monogram") return { symbol: null, text: icon.text, color: icon.color };
+  if (icon?.kind === "lucide")
+    return { symbol: iconSymbols[icon.name] ?? null, text: monogram, color: icon.color };
+  return { symbol: null, text: monogram, color: null };
+}
 function newChatDefaults(e: Environment, p: OrchestrationProjectShell, server = e.server) {
   if (!server) return undefined;
   // The gateway lacks filesystem scope, so a t3.json thread mode is not applied here.
@@ -392,27 +436,37 @@ async function main() {
       );
       if (req.method === "GET" && url.pathname === "/watch/v1/overview") {
         const scope = url.searchParams.get("scope");
-        const scoped = rows.filter((r) => !scope || `${r.environmentId}:${r.projectId}` === scope);
+        const scoped = nestChildren(rows).filter(
+          (r) => !scope || `${r.environmentId}:${r.projectId}` === scope,
+        );
         const shelf = url.searchParams.get("shelf") ?? "active";
         const projects = environments.flatMap((e) =>
           e.projects
             .filter((p) => !p.archivedAt && allowsProject(grant, e.config.environmentId, p.id))
             .map((p) => ({
               p,
-              scratch: p.isScratch === true || p.workspaceRoot === e.server?.scratchWorkspaceRoot,
+              scratch: p.workspaceRoot === e.server?.scratchWorkspaceRoot,
+              used: lastUsed(e.threads.values(), p.id),
             }))
-            // "No project" leads each environment's list, as in the desktop picker.
-            .sort((a, b) => Number(b.scratch) - Number(a.scratch))
-            .map(({ p, scratch }) => {
+            // "No project" leads each environment's list, as in the desktop picker; then recent use.
+            .sort(
+              (a, b) =>
+                Number(b.scratch) - Number(a.scratch) || (b.used?.at ?? 0) - (a.used?.at ?? 0),
+            )
+            .map(({ p, scratch, used }) => {
               const defaults = newChatDefaults(e, p);
               const models = watchModels(e.config.environmentId, e.server, p.id);
-              const model = launchModel(models, defaults?.defaultModelSelection)?.option;
+              const model = launchModel(
+                models,
+                used?.selection ?? defaults?.defaultModelSelection,
+              )?.option;
               const offered = new Set(models.map((m) => m.instanceId));
               return {
                 id: `${e.config.environmentId}:${p.id}`,
                 environmentId: e.config.environmentId,
                 projectId: p.id,
                 title: scratch ? "No project" : p.title,
+                icon: projectIcon(p, scratch),
                 environment: e.config.name,
                 model: !defaults
                   ? "Defaults unavailable"
@@ -483,10 +537,21 @@ async function main() {
       const connection = e.connection;
       if (req.method === "GET" && thread && !match?.[3]) {
         const cursor = url.searchParams.get("before");
-        const row = rows.find(
+        const found = rows.find(
           (r) => r.environmentId === e.config.environmentId && r.threadId === threadId,
         );
-        if (!row) throw new WatchError(404, "Chat is no longer available.");
+        if (!found) throw new WatchError(404, "Chat is no longer available.");
+        const parent = found.parent;
+        const row = {
+          ...(nestChildren(rows).find((r) => r.id === found.id) ?? { ...found, children: [] }),
+          parentTitle: parent
+            ? (rows.find(
+                (r) => r.environmentId === parent.environmentId && r.threadId === parent.threadId,
+              )?.title ??
+              thread.delegatedFrom?.title ??
+              null)
+            : null,
+        };
         if (cursor) {
           const value = decodeWatchBoundary4(
             await connection.request(
@@ -604,12 +669,13 @@ async function main() {
           if (body.model && !picked)
             throw new WatchError(409, "That model is no longer available. Choose another.");
           const defaultModel = defaults.defaultModelSelection;
-          const modelSelection = launchModel(
-            picked ? [picked] : models,
-            picked && defaultModel && picked.model !== String(defaultModel.model)
-              ? null
-              : defaultModel,
-          )?.selection;
+          const recent = lastUsed(e.threads.values(), projectId)?.selection;
+          const base = picked
+            ? ([recent, defaultModel].find(
+                (s) => s && s.instanceId === picked.instanceId && String(s.model) === picked.model,
+              ) ?? null)
+            : (recent ?? defaultModel);
+          const modelSelection = launchModel(picked ? [picked] : models, base)?.selection;
           if (!modelSelection) throw new WatchError(409, "Choose a model for this chat.");
           let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy = { type: "root" };
           if (defaults.mode === "worktree") {
