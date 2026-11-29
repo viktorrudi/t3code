@@ -51,6 +51,8 @@ function widgetSettings({ bundleId, version, buildNumber, teamId }) {
     MARKETING_VERSION: version,
     CURRENT_PROJECT_VERSION: buildNumber,
     APPLICATION_EXTENSION_API_ONLY: "YES",
+    // Complication reload pushes (watchOS 26) need the push entitlement on the extension.
+    APS_ENVIRONMENT: "development",
     CODE_SIGN_STYLE: "Automatic",
     CODE_SIGN_ENTITLEMENTS: '"$(SRCROOT)/T3WatchWidgets/Widgets.entitlements"',
     T3_KEYCHAIN_GROUP: bundleId + ".watchkitapp.shared",

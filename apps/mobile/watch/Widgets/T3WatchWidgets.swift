@@ -41,5 +41,9 @@ struct QuickChatWidget: Widget {
     var body: some WidgetConfiguration { shortcut(kind: "quick-chat", symbol: "mic.fill", title: "Quick chat", summary: "Dictate, then start a chat with your Quick chat defaults.", url: "t3watch://quick-chat") }
 }
 @main struct T3WatchWidgets: WidgetBundle {
-    var body: some Widget { GlanceWidget(); UsageWidget(); OpenWidget(); NewChatWidget(); QuickChatWidget() }
+    var body: some Widget {
+        // Bundles cannot branch on an older OS, so these two need watchOS 26 for reload pushes.
+        if #available(watchOS 26.0, *) { PushedGlanceWidget(); PushedUsageWidget() }
+        OpenWidget(); NewChatWidget(); QuickChatWidget()
+    }
 }

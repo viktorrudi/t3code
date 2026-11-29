@@ -38,11 +38,41 @@ export function apnsPayload(candidate: PushCandidate, preview: boolean) {
 }
 
 export function makeApnsSender(config: ApnsConfig) {
+  const post = makeApnsClient(config);
+  return (deviceToken: string, candidate: PushCandidate, preview: boolean) =>
+    post(
+      deviceToken,
+      {
+        "apns-topic": config.bundleId,
+        "apns-collapse-id": NodeCrypto.createHash("sha256").update(candidate.key).digest("hex"),
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+      },
+      apnsPayload(candidate, preview),
+    );
+}
+
+/** Asks WidgetKit to reload the complications of the app this token belongs to (watchOS 26+). */
+export function makeApnsWidgetSender(config: ApnsConfig) {
+  const post = makeApnsClient(config);
+  return (deviceToken: string) =>
+    post(
+      deviceToken,
+      {
+        "apns-topic": `${config.bundleId}.push-type.widgets`,
+        "apns-push-type": "widgets",
+        "apns-priority": "10",
+      },
+      { aps: { "content-changed": true } },
+    );
+}
+
+function makeApnsClient(config: ApnsConfig) {
   let cached: { token: string; expiresAt: number } | undefined;
   return async (
     deviceToken: string,
-    candidate: PushCandidate,
-    preview: boolean,
+    headers: Record<string, string>,
+    payload: unknown,
   ): Promise<{ status: number; reason?: string }> => {
     if (!cached || cached.expiresAt <= Date.now()) {
       const key = NodeCrypto.createPrivateKey(await NodeFSP.readFile(config.keyPath));
@@ -73,10 +103,7 @@ export function makeApnsSender(config: ApnsConfig) {
         ":method": "POST",
         ":path": `/3/device/${deviceToken}`,
         authorization: `bearer ${token}`,
-        "apns-topic": config.bundleId,
-        "apns-collapse-id": NodeCrypto.createHash("sha256").update(candidate.key).digest("hex"),
-        "apns-push-type": "alert",
-        "apns-priority": "10",
+        ...headers,
         "apns-expiration": String(Math.floor(Date.now() / 1000) + 3600),
       });
       let status = 0;
@@ -112,7 +139,7 @@ export function makeApnsSender(config: ApnsConfig) {
         if (status === 403) cached = undefined;
         resolve({ status, ...(reason ? { reason } : {}) });
       });
-      request.end(JSON.stringify(apnsPayload(candidate, preview)));
+      request.end(JSON.stringify(payload));
     });
   };
 }

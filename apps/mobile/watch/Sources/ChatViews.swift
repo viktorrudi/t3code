@@ -201,7 +201,7 @@ struct ConversationView: View {
                     }
                     if let requests = c.requests, !requests.isEmpty {
                         ForEach(requests) { request in
-                            PendingRequestCard(request: request, route: route, canWrite: c.row.canWrite) { await load() }.id(request.requestId)
+                            PendingRequestCard(request: request, route: request.route(in: route), canWrite: c.row.canWrite) { await load() }.id(request.requestId)
                         }
                     } else if ["approval", "input"].contains(c.row.status), c.row.children?.contains(where: { ChatStatus.needsYou($0.status) }) == true {
                         Button { details = true } label: { Label("A subagent is waiting on you", systemImage: "ellipsis.circle").font(.footnote) }

@@ -29,7 +29,7 @@ import { commandRunner } from "./commands.ts";
 import { lastUsed, launchModel, replyModel, watchModels } from "./models.ts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
-import { nestChildren, projectRows, revision } from "./projection.ts";
+import { nestChildren, projectRows, revision, waitingDescendants } from "./projection.ts";
 import { glance } from "./glance.ts";
 import { usageAccounts } from "./usage.ts";
 import { pendingRequests, responseCommand } from "./requests.ts";
@@ -104,6 +104,12 @@ const iconSymbols: Record<string, string> = {
   palette: "paintpalette.fill",
   music: "music.note",
   camera: "camera.fill",
+  sparkles: "sparkles",
+  "wand-sparkles": "wand.and.sparkles",
+  logs: "list.bullet.rectangle.fill",
+  popcorn: "popcorn.fill",
+  "dollar-sign": "dollarsign",
+  tv: "tv.fill",
 };
 // The Watch cannot draw Lucide icons, so common ones map to SF Symbols and the rest to a monogram.
 function projectIcon(p: OrchestrationProjectShell, scratch: boolean, environmentId: string) {
@@ -358,6 +364,29 @@ async function main() {
       environments.find((e) => e.config.environmentId === environmentId)?.threads.get(threadId)
         ?.projectId,
   );
+  const rowsFor = (grant: WatchGrant) =>
+    environments.flatMap((e) =>
+      projectRows(
+        e.config.environmentId,
+        e.config.name,
+        e.projects,
+        [...e.threads.values()],
+        !!e.connection,
+        e.asOf,
+        grant,
+      ),
+    );
+  const glanceFor = (grant: WatchGrant, rows = rowsFor(grant)) => {
+    const allowed = environments.filter((e) => grant.projects[e.config.environmentId]);
+    return {
+      ...glance(
+        nestChildren(rows),
+        allowed.flatMap((e) => e.server?.providers ?? []),
+        providerInstancesLastUsed(allowed.flatMap((e) => [...e.threads.values()])),
+      ),
+      live: allowed.some((e) => !!e.connection),
+    };
+  };
   const watchers = environments.map(async (e) => {
     while (!shutdown.signal.aborted) {
       let first = true;
@@ -457,35 +486,27 @@ async function main() {
         return push.register(token, device.token, device.preview);
       }
       const grant = authorize(await readGrants(), token, Date.now());
+      if (req.method === "POST" && req.url === "/watch/v1/widget-push") {
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk.toString();
+          if (Buffer.byteLength(raw) > 1024)
+            throw new WatchError(413, "Registration is too large.");
+        }
+        const widgetToken = (JSON.parse(raw) as { token?: unknown }).token;
+        if (typeof widgetToken !== "string" || !/^[0-9a-f]{32,200}$/.test(widgetToken))
+          throw new WatchError(400, "Unknown complication token.");
+        return push.registerWidget(grant, widgetToken);
+      }
       const rate = rates.get(grant.id);
       const now = Date.now();
       if (rate && rate.at + 60_000 > now && ++rate.count > 90)
         throw new WatchError(429, "Too many requests. Try again shortly.");
       if (!rate || rate.at + 60_000 <= now) rates.set(grant.id, { at: now, count: 1 });
       const url = new URL(req.url ?? "/", "http://localhost");
-      const rows = environments.flatMap((e) =>
-        projectRows(
-          e.config.environmentId,
-          e.config.name,
-          e.projects,
-          [...e.threads.values()],
-          !!e.connection,
-          e.asOf,
-          grant,
-        ),
-      );
-      if (req.method === "GET" && url.pathname === "/watch/v1/glance") {
-        const allowed = environments.filter((e) => grant.projects[e.config.environmentId]);
-        return {
-          ...glance(
-            nestChildren(rows),
-            allowed.flatMap((e) => e.server?.providers ?? []),
-            providerInstancesLastUsed(allowed.flatMap((e) => [...e.threads.values()])),
-          ),
-          live: allowed.some((e) => !!e.connection),
-          asOf: new Date().toISOString(),
-        };
-      }
+      const rows = rowsFor(grant);
+      if (req.method === "GET" && url.pathname === "/watch/v1/glance")
+        return { ...glanceFor(grant, rows), asOf: new Date().toISOString() };
       if (req.method === "GET" && url.pathname === "/watch/v1/usage") {
         const allowed = environments.filter((e) => grant.projects[e.config.environmentId]);
         return {
@@ -706,11 +727,31 @@ async function main() {
               opened: true,
             })
             .catch(() => {});
+        // A subagent's question shows on its parent as "needs input", so answer it from there too.
+        const waiting = waitingDescendants(rows, found).slice(0, 3);
+        const inherited = await Promise.all(
+          waiting.map(async (child) => {
+            const target = environments.find((x) => x.config.environmentId === child.environmentId);
+            if (!target?.connection || !allowsProject(grant, child.environmentId, child.projectId))
+              return [];
+            const snapshot = decodeWatchBoundary5(
+              await target.connection.request(
+                `/api/orchestration/threads/${encodeURIComponent(child.threadId)}/bounded`,
+              ),
+            );
+            return pendingRequests(snapshot.projection).map((r) => ({
+              ...r,
+              environmentId: child.environmentId,
+              threadId: child.threadId,
+              from: child.title,
+            }));
+          }),
+        ).catch(() => []);
         return {
           row,
           messages: messages(value.projection.visibleTurnItems, running),
           nextCursor: value.historyCursor,
-          requests: pendingRequests(value.projection),
+          requests: [...pendingRequests(value.projection), ...inherited.flat()],
         };
       }
       if (req.method !== "POST") throw new WatchError(404, "Unknown Watch operation.");
@@ -1086,10 +1127,15 @@ async function main() {
         .catch(() => {});
     }
   }, 5 * 60_000);
+  let widgetTick = 0;
   const pushTimer = setInterval(() => {
     void push.deliver().catch(() => {
       console.error("Watch notification delivery failed; retained for retry.");
     });
+    if (++widgetTick % 5 === 0)
+      void push
+        .refreshWidgets((grant) => revision(glanceFor(grant)))
+        .catch(() => console.error("Complication refresh push failed."));
   }, 2000);
   await Promise.all(watchers);
   clearInterval(pushTimer);

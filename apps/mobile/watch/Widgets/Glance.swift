@@ -47,7 +47,9 @@ struct GlanceTimeline: TimelineProvider {
                 UserDefaults.standard.set(try? JSONEncoder().encode(fresh), forKey: Self.cacheKey)
             }
             // The app and Watch notifications ask for reloads when chats change; this keeps usage moving.
-            let next = Date().addingTimeInterval(entry.glance?.working.count ?? 0 > 0 ? 10 * 60 : 15 * 60)
+            // Pushes from the gateway drive most reloads on watchOS 26; this is the fallback.
+            let busy = (entry.glance?.working.count ?? 0) + (entry.glance?.attention.count ?? 0) > 0
+            let next = Date().addingTimeInterval(busy ? 5 * 60 : 15 * 60)
             completion(Timeline(entries: [entry], policy: .after(next)))
         }
     }
@@ -62,8 +64,8 @@ struct GlanceTimeline: TimelineProvider {
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(Glance.self, from: data)
     }
-    private struct Setup: Decodable { let url, token: String }
-    private static func setup() -> Setup? {
+    struct Setup: Decodable { let url, token: String }
+    static func setup() -> Setup? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "T3KeychainGroup") as? String, !group.hasPrefix("."), !group.hasPrefix("$") else { return nil }
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "watch-gateway", kSecAttrAccessGroup as String: group, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var result: CFTypeRef?
@@ -233,26 +235,43 @@ struct UsageFace: View {
         }
     }
 }
-struct UsageWidget: Widget {
-    var body: some WidgetConfiguration {
+/// Hands the complications' push token to the gateway, which pushes a reload when they change.
+@available(watchOS 26.0, *)
+struct GlancePushHandler: WidgetPushHandler {
+    func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
+        Task { await Self.register(pushInfo.token) }
+    }
+    static func register(_ token: Data) async {
+        guard let setup = GlanceTimeline.setup(), let url = URL(string: setup.url + "/watch/v1/widget-push") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(setup.token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token.map { String(format: "%02x", $0) }.joined()])
+        _ = try? await URLSession.shared.data(for: request)
+    }
+}
+@available(watchOS 26.0, *)
+struct PushedUsageWidget: Widget { var body: some WidgetConfiguration { usageConfiguration().pushHandler(GlancePushHandler.self) } }
+@available(watchOS 26.0, *)
+struct PushedGlanceWidget: Widget { var body: some WidgetConfiguration { glanceConfiguration().pushHandler(GlancePushHandler.self) } }
+
+func usageConfiguration() -> some WidgetConfiguration {
         StaticConfiguration(kind: "usage", provider: GlanceTimeline()) { entry in
             UsageFace(entry: entry).containerBackground(.clear, for: .widget).widgetURL(URL(string: "t3watch://usage"))
         }
         .configurationDisplayName("Usage")
         .description("Claude 5h, Claude weekly and Codex weekly as nested rings. Opens the usage page.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline])
-    }
 }
 
-struct GlanceWidget: Widget {
-    var body: some WidgetConfiguration {
+func glanceConfiguration() -> some WidgetConfiguration {
         StaticConfiguration(kind: "glance", provider: GlanceTimeline()) { entry in
             GlanceFace(entry: entry).containerBackground(.clear, for: .widget)
         }
         .configurationDisplayName("Agents & usage")
         .description("Claude and Codex usage rings, chats that need you, and what is ready.")
         .supportedFamilies([.accessoryRectangular, .accessoryCircular, .accessoryInline])
-    }
 }
 
 extension Glance {

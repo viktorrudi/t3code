@@ -135,3 +135,23 @@ export function nestChildren(rows: readonly Row[]) {
       })),
     }));
 }
+
+/** Subagents and side chats below this chat, at any depth, that wait on an answer. */
+export function waitingDescendants(rows: readonly Row[], root: Pick<Row, "id">) {
+  const below = new Set([root.id]);
+  const found: Row[] = [];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const r of rows)
+      if (
+        r.parent &&
+        !below.has(r.id) &&
+        below.has(`${r.parent.environmentId}:${r.parent.threadId}`)
+      ) {
+        below.add(r.id);
+        grew = true;
+        if (r.status === "approval" || r.status === "input") found.push(r);
+      }
+  }
+  return found;
+}

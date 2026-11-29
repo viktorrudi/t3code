@@ -90,6 +90,7 @@ import WidgetKit
             if more { result.items = (overview?.items ?? []) + result.items }
             overview = result; error = nil; gatewayAvailable = true
             reloadGlance()
+            registerComplicationPushes()
             if let data = try? JSONEncoder().encode(result) { UserDefaults.standard.set(data, forKey: "watch.overview") }
         } catch {
             guard api.setup == requestedSetup, !error.isCancellation else { return }
@@ -118,6 +119,17 @@ import WidgetKit
             await refresh()
         } catch { self.error = error.localizedDescription }
     }
+    private var complicationPushesRegistered = false
+    /// The complication hands over its push token itself; this covers a token issued before pairing.
+    private func registerComplicationPushes() {
+        guard !complicationPushesRegistered, #available(watchOS 26.0, *) else { return }
+        complicationPushesRegistered = true
+        Task {
+            guard let info = await WidgetCenter.shared.currentPushInfo else { return }
+            let body = try JSONSerialization.data(withJSONObject: ["token": info.token.map { String(format: "%02x", $0) }.joined()])
+            let _: PushRegistration? = try? await api.request("/watch/v1/widget-push", method: "POST", body: body)
+        }
+    }
     private var glanceReloadedAt = Date.distantPast
     /// Asks the agents and usage complications to fetch again; WidgetKit also refreshes it on its own schedule.
     func reloadGlance(force: Bool = false) {
@@ -140,6 +152,11 @@ import WidgetKit
         }
         if url.host == "new-chat" { path = []; showQuickChat = false; showUsage = false; newChatPicksProject = true; showNewChat = true }
         if url.host == "quick-chat" { path = []; showNewChat = false; showUsage = false; showQuickChat = true }
+    }
+    /// Closes the new-chat sheets and shows the chat once they have gone.
+    func open(_ route: ChatRoute) {
+        showNewChat = false; showQuickChat = false; showUsage = false
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(400)); path = [route] }
     }
     func openNotification(_ route: ChatRoute) {
         guard paired else { return }

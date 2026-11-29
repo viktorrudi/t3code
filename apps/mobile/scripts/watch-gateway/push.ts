@@ -1,7 +1,8 @@
 import * as NodePath from "node:path";
 import { EnvironmentId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
-import { makeApnsSender, type ApnsConfig } from "../push-hub/apns.ts";
+import { makeApnsSender, makeApnsWidgetSender, type ApnsConfig } from "../push-hub/apns.ts";
 import { notificationCandidates } from "../push-hub/notifications.ts";
+import * as NodeFSP from "node:fs/promises";
 import { observeCandidates, readHubState, writePrivateJson } from "../push-hub/store.ts";
 import { prepareDelivery, finishDelivery } from "../push-hub/delivery.ts";
 import { matchesCredential } from "../push-hub/api.ts";
@@ -16,6 +17,13 @@ export async function watchPush(
   const file = NodePath.join(directory, "watch-notifications.json");
   const state = await readHubState(file);
   const send = apns && makeApnsSender(apns);
+  const sendWidget = apns && makeApnsWidgetSender(apns);
+  // Complication push tokens by Watch grant, and what each complication last showed.
+  const widgetFile = NodePath.join(directory, "watch-widgets.json");
+  const widgets: Record<string, string> = await NodeFSP.readFile(widgetFile, "utf8")
+    .then((raw) => JSON.parse(raw) as Record<string, string>)
+    .catch(() => ({}));
+  const shown = new Map<string, { revision: string; at: number }>();
   let serial = Promise.resolve();
   const transact = <T>(operation: () => Promise<T>) => {
     const next = serial.then(operation);
@@ -106,6 +114,39 @@ export async function watchPush(
         ).catch(() => ({ status: 503, reason: "TransportUnavailable" }));
         finishDelivery(state, delivery, Date.now(), result);
         await save();
+      }),
+    registerWidget: (grant: WatchGrant, deviceToken: string) =>
+      transact(async () => {
+        if (!sendWidget) return { registered: false };
+        if (widgets[grant.id] !== deviceToken) {
+          widgets[grant.id] = deviceToken;
+          shown.delete(grant.id);
+          await writePrivateJson(widgetFile, widgets);
+        }
+        return { registered: true };
+      }),
+    /** Pushes a complication reload when what it shows changed, at most once a minute per Watch. */
+    refreshWidgets: (revisionOf: (grant: WatchGrant) => string) =>
+      transact(async () => {
+        if (!sendWidget) return;
+        const grants = await readGrants();
+        for (const [id, deviceToken] of Object.entries(widgets)) {
+          const grant = grants.find((g) => g.id === id && g.expiresAt > Date.now());
+          if (!grant) {
+            delete widgets[id];
+            await writePrivateJson(widgetFile, widgets);
+            continue;
+          }
+          const revision = revisionOf(grant);
+          const last = shown.get(id);
+          if (last?.revision === revision || (last && Date.now() - last.at < 60_000)) continue;
+          const result = await sendWidget(deviceToken).catch(() => ({ status: 503 }));
+          if (result.status === 200) shown.set(id, { revision, at: Date.now() });
+          else if (result.status === 400 || result.status === 410) {
+            delete widgets[id];
+            await writePrivateJson(widgetFile, widgets);
+          }
+        }
       }),
     drain: () => serial,
   };

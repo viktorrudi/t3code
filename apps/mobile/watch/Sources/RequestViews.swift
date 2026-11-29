@@ -23,6 +23,10 @@ struct PendingRequestCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let from = request.from {
+                NavigationLink(value: route) { Label("Subagent · \(from)", systemImage: "arrow.turn.down.right").font(.caption2).lineLimit(2) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+            }
             Label(request.title, systemImage: request.kind == "approval" ? "hand.raised.fill" : "questionmark.bubble.fill")
                 .font(.headline).foregroundStyle(WatchPalette.move)
             if let detail = request.detail {

@@ -140,7 +140,13 @@ struct PendingRequest: Codable, Identifiable, Hashable {
     let canAnswer, dismissible: Bool
     let options: [Option]
     let questions: [Question]
+    /// Set when a subagent below this chat asks, so the answer goes to that chat.
+    var environmentId, threadId, from: String?
     var id: String { requestId }
+    func route(in chat: ChatRoute) -> ChatRoute {
+        guard let environmentId, let threadId else { return chat }
+        return ChatRoute(environmentId: environmentId, threadId: threadId, title: from ?? "Subagent")
+    }
 }
 struct WatchSetup: Codable, Equatable {
     let url, token: String
