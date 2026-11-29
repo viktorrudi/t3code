@@ -59,6 +59,7 @@ struct DraftView: View {
     let project: WatchProject?
     let row: ChatRow?
     let startWithVoice: Bool
+    var model: WatchModel? = nil
     @EnvironmentObject var store: WatchStore
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -73,10 +74,11 @@ struct DraftView: View {
     @State private var upload: Task<Void, Never>?
     @FocusState private var editing: Bool
     private var key: String { route?.key ?? "new:\(project?.id ?? "")" }
-    private var destination: String { row.map { "\($0.title)\n\($0.project) · \($0.environment)" } ?? project.map { "\($0.title) · \($0.environment)" } ?? route?.title ?? "Choose project" }
+    private var destination: String { row.map { "\($0.title)\n\($0.project) · \($0.environment)" } ?? project.map { "\($0.title) · \($0.environment)" + (model.map { "\n\($0.label)" } ?? "") } ?? route?.title ?? "Choose project" }
     private var voiceDestination: String { "\(route?.environmentId ?? project?.environmentId ?? "") · local T3 speech" }
-    // Cached rows report canWrite false; let the gateway decide and keep the draft if the send fails.
-    private var canSend: Bool { draftSetup != store.api.setup ? false : route != nil ? row.map { (!$0.live || $0.canWrite) && !["approval", "input", "request"].contains($0.status) } ?? true : project?.canCreate == true }
+    private var awaitingRequest: Bool { ["approval", "input", "request"].contains(row?.status ?? "") }
+    // Cached state goes stale; the gateway decides, and a failed send keeps the draft with its error.
+    private var canSend: Bool { draftSetup == store.api.setup && (route != nil ? !awaitingRequest : project != nil) }
     private var sendLabel: String { route == nil ? "Start chat" : ["working", "waiting"].contains(row?.status ?? "") ? "Queue reply" : "Send" }
     var body: some View {
         NavigationStack {
@@ -109,7 +111,7 @@ struct DraftView: View {
                         TextField("Draft", text: Binding(get: { draft.text }, set: { text in if text != draft.text { draft.text = text; draft.commandId = UUID().uuidString; saveDraft() } }), axis: .vertical).focused($editing).disabled(busy)
                         Text(draft.text).fixedSize(horizontal: false, vertical: true)
                         if let metadata = draft.transcriptDestination { Text("Transcribed on \(metadata)").font(.footnote) }
-                        if !canSend { Text("Draft kept. Sending needs a connected environment with write access and no pending request.").font(.footnote).foregroundStyle(.orange) }
+                        if awaitingRequest { Text("Answer the pending request on iPhone or Mac first.").font(.footnote).foregroundStyle(.orange) }
                         Button(sendLabel) { Task { await send() } }.tint(.green).disabled(!canSend || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy || recorder.recording)
                         Button("Re-record", systemImage: "mic") { beginVoice() }.disabled(busy)
                         Button("Discard draft", role: .destructive) { recorder.discard(); draft = Draft(); store.clearDraft(key); dismiss() }.disabled(busy)
@@ -155,7 +157,10 @@ struct DraftView: View {
         busy = true; defer { busy = false }
         do {
             saveDraft()
+            // The gateway binds a command ID to its exact body, so a new model needs a new ID.
+            if route == nil, draft.modelId != model?.id { draft.commandId = UUID().uuidString; draft.modelId = model?.id; saveDraft() }
             var payload: [String: Any] = ["commandId": draft.commandId, "text": draft.text]
+            if route == nil, let model { payload["model"] = ["instanceId": model.instanceId, "model": model.model] }
             let endpoint: String
             if let route { endpoint = route.endpoint + "/messages" }
             else if let project { endpoint = "/watch/v1/threads"; payload["environmentId"] = project.environmentId; payload["projectId"] = project.projectId }

@@ -25,6 +25,7 @@ import { updateNotificationThreads } from "../push-hub/shell.ts";
 import { writePrivateJson } from "../push-hub/store.ts";
 import { watchPush } from "./push.ts";
 import { commandRunner } from "./commands.ts";
+import { launchModel, watchModels } from "./models.ts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import { projectRows, revision } from "./projection.ts";
@@ -89,6 +90,7 @@ const bodySchema = Schema.Struct({
   undoCommandId: Schema.optional(Schema.String),
   expectedLatestRunId: Schema.optional(Schema.String),
   restoreUnsettledAt: Schema.optional(Schema.NullOr(Schema.String)),
+  model: Schema.optional(Schema.Struct({ instanceId: Schema.String, model: Schema.String })),
 });
 const decodeBody = Schema.decodeUnknownSync(bodySchema);
 const decodeUndoReceipt = Schema.decodeUnknownSync(
@@ -396,7 +398,8 @@ async function main() {
             .filter((p) => !p.archivedAt && grant.projects[e.config.environmentId]?.includes(p.id))
             .map((p) => {
               const defaults = newChatDefaults(e, p);
-              const model = defaults?.defaultModelSelection;
+              const models = watchModels(e.config.environmentId, e.server);
+              const model = launchModel(models, defaults?.defaultModelSelection)?.option;
               return {
                 id: `${e.config.environmentId}:${p.id}`,
                 environmentId: e.config.environmentId,
@@ -406,8 +409,9 @@ async function main() {
                 model: !defaults
                   ? "Defaults unavailable"
                   : !model
-                    ? "No default model"
-                    : `${String(model.model)}${defaults.mode === "worktree" ? " · new worktree" : ""}`,
+                    ? "No model available"
+                    : `${model.label}${defaults.mode === "worktree" ? " · new worktree" : ""}`,
+                defaultModelId: model?.id ?? null,
                 canCreate: grant.operate && !!e.connection && !!model,
               };
             }),
@@ -419,6 +423,9 @@ async function main() {
             revision([grant.id, scope, shelf, scoped.map((r) => [r.id, r.status, r.shelf])]),
           ),
           projects,
+          models: environments
+            .filter((e) => grant.projects[e.config.environmentId])
+            .flatMap((e) => watchModels(e.config.environmentId, e.server)),
           counts: {
             snoozed: scoped.filter((r) => r.shelf === "snoozed").length,
             settled: scoped.filter((r) => r.shelf === "settled").length,
@@ -573,8 +580,22 @@ async function main() {
           if (!p || p.archivedAt) throw new WatchError(404, "Project is no longer available.");
           const currentConfig = await connection.config();
           const defaults = newChatDefaults(e, p, currentConfig)!;
-          if (!defaults.defaultModelSelection)
-            throw new WatchError(409, "Set a default model for this project on the Mac.");
+          const models = watchModels(e.config.environmentId, currentConfig);
+          const picked = body.model
+            ? models.find(
+                (m) => m.instanceId === body.model!.instanceId && m.model === body.model!.model,
+              )
+            : undefined;
+          if (body.model && !picked)
+            throw new WatchError(409, "That model is no longer available. Choose another.");
+          const defaultModel = defaults.defaultModelSelection;
+          const modelSelection = launchModel(
+            picked ? [picked] : models,
+            picked && defaultModel && picked.model !== String(defaultModel.model)
+              ? null
+              : defaultModel,
+          )?.selection;
+          if (!modelSelection) throw new WatchError(409, "Choose a model for this chat.");
           let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy = { type: "root" };
           if (defaults.mode === "worktree") {
             const vcs = await connection.vcsStatus(p.workspaceRoot);
@@ -602,7 +623,7 @@ async function main() {
             title: body.text.trim().slice(0, 80),
             generateTitle: true,
             creationSource: "mobile",
-            modelSelection: defaults.defaultModelSelection,
+            modelSelection,
             runtimeMode: defaults.defaultRuntimeMode,
             interactionMode: "default",
             workspaceStrategy,

@@ -38,8 +38,10 @@ struct ChatRoute: Codable, Hashable, Sendable {
 }
 struct WatchProject: Codable, Identifiable, Hashable {
     let id, environmentId, projectId, title, environment, model: String
+    let defaultModelId: String?
     let canCreate: Bool
 }
+struct WatchModel: Codable, Identifiable, Hashable { let id, environmentId, instanceId, model, label: String }
 struct WatchMessage: Codable, Identifiable, Hashable {
     let id: String
     let position: Int
@@ -47,7 +49,7 @@ struct WatchMessage: Codable, Identifiable, Hashable {
 }
 struct Freshness: Codable { let name, asOf: String; var live: Bool }
 struct Counts: Codable { let snoozed, settled: Int }
-struct Overview: Codable { var items: [ChatRow]; let nextCursor: String?; let projects: [WatchProject]; let counts: Counts; var environments: [Freshness] }
+struct Overview: Codable { var items: [ChatRow]; let nextCursor: String?; let projects: [WatchProject]; var models: [WatchModel]?; let counts: Counts; var environments: [Freshness] }
 struct Conversation: Codable { var row: ChatRow; var messages: [WatchMessage]; var nextCursor: String? }
 struct WatchSetup: Codable, Equatable {
     let url, token: String
@@ -73,6 +75,7 @@ struct Draft: Codable {
     var original: String?
     var audioURL: String?
     var audioCreatedAt: Date?
+    var modelId: String?
 }
 extension ChatRow {
     var cached: ChatRow { var row = self; row.live = false; row.canWrite = false; row.canSnooze = false; return row }

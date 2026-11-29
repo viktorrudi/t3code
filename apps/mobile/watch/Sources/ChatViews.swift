@@ -42,6 +42,10 @@ struct OverviewView: View {
         }
         .sheet(isPresented: $scopeSheet) { ScopeView() }
         .sheet(isPresented: $newChat) { NewChatView() }
+        #if DEBUG && targetEnvironment(simulator)
+        // Simulator checks open New chat (or its draft) through SIMCTL_CHILD_T3_WATCH_SIMULATOR_NEW_CHAT.
+        .onAppear { if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] != nil { newChat = true } }
+        #endif
         .sheet(item: $snooze) { row in SnoozeView(row: row) }
         .sheet(item: $details) { row in DetailsView(row: row) }
         .overlay(alignment: .bottom) {
@@ -155,7 +159,7 @@ struct ConversationView: View {
                     }
                     if c.messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
                     Text(c.row.stateLabel).font(.footnote).foregroundStyle(.secondary)
-                    if !c.row.canWrite { Text("You can keep a draft. Sending requires a connected environment and write access.").font(.footnote) }
+                    if c.row.live && !c.row.canWrite { Text("This chat is read-only from this Watch.").font(.footnote) }
                 } else if failure == nil { ProgressView("Opening on \(route.environmentId)") }
                 Color.clear.frame(height: 1).id("bottom")
             }.padding(.horizontal, 8)
@@ -218,24 +222,40 @@ struct LongMessageText: View {
 }
 struct NewChatView: View {
     @EnvironmentObject var store: WatchStore
-    @State private var project: WatchProject?
+    @State private var projectId: String?
+    @State private var modelId: String?
     @State private var speak = false
     @State private var draft = false
+    // Read through the store so a refreshed overview replaces cached project state.
+    private var project: WatchProject? { store.overview?.projects.first { $0.id == projectId } }
+    private var models: [WatchModel] { (store.overview?.models ?? []).filter { $0.environmentId == project?.environmentId } }
+    private var model: WatchModel? { models.first { $0.id == (modelId ?? project?.defaultModelId) } }
     var body: some View {
         NavigationStack {
             List {
                 if let project {
-                    Text("\(project.title)\n\(project.environment)\n\(project.model)").fixedSize(horizontal: false, vertical: true)
-                    if !project.canCreate { Text("To start chats here, set a default model and Local new-chat mode in this project's settings on the Mac.").foregroundStyle(.orange) }
-                    Button("Speak", systemImage: "mic.fill") { speak = true; draft = true }.disabled(!project.canCreate)
+                    Text("\(project.title)\n\(project.environment)").fixedSize(horizontal: false, vertical: true)
+                    if models.isEmpty { Text(project.model).font(.footnote) } else {
+                        Picker("Model", selection: Binding(get: { model?.id ?? "" }, set: { modelId = $0 })) {
+                            if model == nil { Text("Choose model").tag("") }
+                            ForEach(models) { Text($0.label).tag($0.id) }
+                        }.pickerStyle(.navigationLink)
+                    }
+                    Button("Speak", systemImage: "mic.fill") { speak = true; draft = true }
                     Button("Type", systemImage: "keyboard") { speak = false; draft = true }
-                    Button("Change project") { self.project = nil }
+                    Button("Change project") { projectId = nil; modelId = nil }
                 } else {
-                    ForEach(store.overview?.projects ?? []) { p in Button { project = p } label: { VStack(alignment: .leading) { Text(p.title); Text(p.environment).font(.footnote) } } }
+                    ForEach(store.overview?.projects ?? []) { p in Button { projectId = p.id; modelId = nil } label: { VStack(alignment: .leading) { Text(p.title); Text(p.environment).font(.footnote) } } }
                 }
             }.navigationTitle("New chat")
-                .onAppear { project = store.overview?.projects.first { $0.id == store.scope } }
-                .sheet(isPresented: $draft) { if let project { DraftView(route: nil, project: project, row: nil, startWithVoice: speak) } }
+                .onAppear {
+                    if projectId == nil, let scope = store.scope, store.overview?.projects.contains(where: { $0.id == scope }) == true { projectId = scope }
+                    #if DEBUG && targetEnvironment(simulator)
+                    if ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_NEW_CHAT"] == "draft", projectId != nil { draft = true }
+                    #endif
+                }
+                .task { await store.refresh() }
+                .sheet(isPresented: $draft) { if let project { DraftView(route: nil, project: project, row: nil, startWithVoice: speak, model: model) } }
         }
     }
 }
