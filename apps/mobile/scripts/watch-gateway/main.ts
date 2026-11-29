@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
+import * as NodeOS from "node:os";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationReadScope,
@@ -130,6 +131,30 @@ function newChatDefaults(e: Environment, p: OrchestrationProjectShell, server = 
   return { ...projectSettings.settings, mode };
 }
 const runFile = NodeUtil.promisify(NodeChildProcess.execFile);
+class ImageReply {
+  constructor(readonly bytes: Buffer) {}
+}
+const watchImages = new Map<string, Buffer>();
+// Chat images can be 10 MB; the Watch gets a small JPEG made with macOS's own sips.
+async function watchImage(key: string, original: Uint8Array) {
+  const cached = watchImages.get(key);
+  if (cached) return cached;
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-watch-image-"));
+  try {
+    await NodeFSP.writeFile(NodePath.join(dir, "in"), original);
+    await runFile(
+      "/usr/bin/sips",
+      ["-Z", "448", "-s", "format", "jpeg", "-s", "formatOptions", "70", "in", "--out", "out.jpg"],
+      { cwd: dir, timeout: 20_000 },
+    );
+    const small = await NodeFSP.readFile(NodePath.join(dir, "out.jpg"));
+    watchImages.set(key, small);
+    if (watchImages.size > 40) watchImages.delete(watchImages.keys().next().value!);
+    return small;
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+}
 const bodySchema = Schema.Struct({
   commandId: Schema.String,
   text: Schema.optional(Schema.String),
@@ -167,6 +192,10 @@ function messages(items: readonly OrchestrationV2ProjectedTurnItem[]) {
           position,
           role: item.type === "user_message" ? "You" : "Agent",
           text: item.text,
+          images:
+            item.type === "user_message"
+              ? item.attachments.flatMap((a) => (a.type === "image" ? [{ id: a.id }] : []))
+              : [],
         },
       ];
     if (item.type === "user_input_request")
@@ -526,7 +555,7 @@ async function main() {
         };
       }
       const match =
-        /^\/watch\/v1\/threads\/([^/]+)\/([^/]+)(?:\/(messages|shelf|voice|respond))?$/.exec(
+        /^\/watch\/v1\/threads\/([^/]+)\/([^/]+)(?:\/(messages|shelf|voice|respond|image))?$/.exec(
           url.pathname,
         );
       const newChat = url.pathname === "/watch/v1/threads";
@@ -557,6 +586,32 @@ async function main() {
       if (!e.connection)
         throw new WatchError(503, `${e.config.name} is offline. Your draft is kept.`);
       const connection = e.connection;
+      if (req.method === "GET" && thread && match?.[3] === "image") {
+        const attachmentId = url.searchParams.get("id") ?? "";
+        if (!/^[a-z0-9_-]{1,128}$/i.test(attachmentId)) throw new WatchError(400, "Unknown image.");
+        // Only images a message in this chat carries, so a grant never reaches another chat's files.
+        const value = decodeWatchBoundary5(
+          await connection.request(
+            `/api/orchestration/threads/${encodeURIComponent(thread.id)}/bounded`,
+          ),
+        );
+        const segment = thread.id.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+        const listed = [
+          ...value.projection.turnItems,
+          ...value.projection.visibleTurnItems.map((v) => v.item),
+        ].some(
+          (item) =>
+            item.type === "user_message" && item.attachments.some((a) => a.id === attachmentId),
+        );
+        if (!listed && !attachmentId.toLowerCase().startsWith(`${segment}-`))
+          throw new WatchError(404, "Image not found in this chat.");
+        return new ImageReply(
+          await watchImage(
+            `${e.config.environmentId}/${attachmentId}`,
+            await connection.attachment(attachmentId),
+          ),
+        );
+      }
       if (req.method === "GET" && thread && !match?.[3]) {
         const cursor = url.searchParams.get("before");
         const found = rows.find(
@@ -927,6 +982,11 @@ async function main() {
       });
     })()
       .then((value) => {
+        if (value instanceof ImageReply) {
+          res.setHeader("Content-Type", "image/jpeg");
+          res.setHeader("Cache-Control", "private, max-age=86400");
+          return void res.writeHead(200).end(value.bytes);
+        }
         res.writeHead(200).end(JSON.stringify(value));
       })
       .catch((error: unknown) => {

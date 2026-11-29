@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 struct OverviewView: View {
     @EnvironmentObject var store: WatchStore
@@ -133,12 +134,22 @@ struct SnoozeView: View {
 struct DetailsView: View {
     let row: ChatRow
     @EnvironmentObject var store: WatchStore
+    @Environment(\.dismiss) private var dismiss
     @State private var snooze = false
     private var model: WatchModel? { store.overview?.models?.first { $0.id == row.modelId } }
     var body: some View {
         NavigationStack {
             List {
                 Text(row.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                if let children = row.children, !children.isEmpty {
+                    let open = children.filter { $0.shelf != "settled" }, settled = children.filter { $0.shelf == "settled" }
+                    Section("Subagents and side chats") {
+                        ForEach(open) { child in ChildChatLink(child: child) { openChild(child) } }
+                        if !settled.isEmpty {
+                            NavigationLink { List { ForEach(settled) { child in ChildChatLink(child: child) { openChild(child) } } }.navigationTitle("Settled") } label: { Label("Settled \(settled.count)", systemImage: "checkmark.circle").font(.footnote) }
+                        }
+                    }
+                }
                 if row.canWrite {
                     Button(row.shelf == "settled" ? "Reopen" : "Settle", systemImage: row.shelf == "settled" ? "arrow.uturn.backward" : "checkmark") { Task { await store.changeShelf(row, action: row.shelf == "settled" ? "reopen" : "settle") } }
                     if row.shelf == "snoozed" { Button("Wake now", systemImage: "sun.max") { Task { await store.changeShelf(row, action: "wake") } } }
@@ -152,6 +163,10 @@ struct DetailsView: View {
                 else { Text(row.live ? "Read-only access" : "Offline. Writes are unavailable.") }
             }.navigationTitle("Details")
         }.sheet(isPresented: $snooze) { SnoozeView(row: row) }
+    }
+    private func openChild(_ child: ChildChat) {
+        dismiss()
+        store.path.append(child.route)
     }
 }
 
@@ -167,10 +182,12 @@ struct ConversationView: View {
     @State private var busy = false
     @State private var historyLoaded = false
     @State private var replyModelId: String?
+    @State private var position: String?
+    @State private var landed: String?
     var body: some View {
-        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                Color.clear.frame(height: 0).id("top")
                 Text(conversation?.row.title ?? route.title).font(.headline).fixedSize(horizontal: false, vertical: true)
                 if let failure { Text(failure).foregroundStyle(.orange); Button("Retry") { Task { await load() } } }
                 if let c = conversation {
@@ -185,38 +202,38 @@ struct ConversationView: View {
                             PendingRequestCard(request: request, route: route, canWrite: c.row.canWrite) { await load() }.id(request.requestId)
                         }
                     } else if ["approval", "input"].contains(c.row.status), c.row.children?.contains(where: { ChatStatus.needsYou($0.status) }) == true {
-                        Label("A subagent is waiting on you. Open it below.", systemImage: "arrow.down.circle").font(.footnote).padding(8).background(WatchPalette.move.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                        Button { details = true } label: { Label("A subagent is waiting on you", systemImage: "ellipsis.circle").font(.footnote) }
+                            .tint(WatchPalette.move)
                     } else if ["approval", "input", "request", "failed", "limited"].contains(c.row.status) { Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status) }.padding(8).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10)) }
                     if c.nextCursor != nil { Button("Earlier messages") { Task { await load(earlier: true) } }.disabled(busy) }
                     ForEach(c.messages) { message in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(message.role).font(.caption).foregroundStyle(.secondary)
-                            LongMessageText(text: message.text)
+                            Text(message.role).font(.caption).foregroundStyle(message.role == "You" ? WatchPalette.stand : .secondary)
+                            ForEach(message.images ?? [], id: \.id) { MessageImageView(route: route, image: $0) }
+                            if !message.text.isEmpty { LongMessageText(text: message.text) }
                         }
                     }
                     if c.messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
                     Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status, live: c.row.live) }.font(.footnote).foregroundStyle(.secondary)
-                    if let children = c.row.children, !children.isEmpty {
-                        let open = children.filter { $0.shelf != "settled" }, settled = children.filter { $0.shelf == "settled" }
-                        Text("Subagents and delegated chats").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-                        ForEach(open) { ChildChatLink(child: $0) }
-                        if !settled.isEmpty {
-                            NavigationLink { List { ForEach(settled) { ChildChatLink(child: $0) } }.navigationTitle("Settled") } label: { Label("Settled \(settled.count)", systemImage: "checkmark.circle").font(.footnote) }
-                        }
+                    if let children = c.row.children?.filter({ $0.shelf != "settled" }), !children.isEmpty {
+                        Button { details = true } label: { Label("\(children.count) side \(children.count == 1 ? "chat" : "chats") in ⋯", systemImage: "arrow.turn.down.right").font(.footnote).foregroundStyle(.secondary) }
+                            .buttonStyle(.plain)
                     }
                     if c.row.live && !c.row.canWrite { Text("This chat is read-only from this Watch.").font(.footnote) }
                 } else if failure == nil { ProgressView("Opening on \(route.environmentId)") }
                 Color.clear.frame(height: 1).id("bottom")
-            }.padding(.horizontal, 8)
+            }
+            .padding(.horizontal, 8)
+            .scrollTargetLayout()
         }
-        .onChange(of: conversation?.messages.last?.id, initial: true) { _, last in if last != nil { proxy.scrollTo("bottom", anchor: .bottom) } }
-        }
+        .scrollPosition(id: $position, anchor: .top)
+        .onChange(of: conversation?.messages.last?.id, initial: true) { _, last in if last != nil { position = "bottom"; landed = nil } }
         .navigationTitle("Chat")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button("Details", systemImage: "ellipsis") { details = true }.disabled(conversation == nil) }
             ToolbarItemGroup(placement: .bottomBar) {
                 Button("Type", systemImage: "keyboard") { speak = false; compose = true }
-                Spacer()
+                MessageJumpButtons(up: { jump(-1) }, down: { jump(1) })
                 Button("Speak", systemImage: "mic.fill") { speak = true; compose = true }.tint(.green)
             }
         }
@@ -227,6 +244,19 @@ struct ConversationView: View {
             if let data = UserDefaults.standard.data(forKey: "watch.chat.\(route.key)") { conversation = try? JSONDecoder().decode(Conversation.self, from: data); conversation?.row = conversation!.row.cached }
             repeat { await load(); do { try await Task.sleep(for: .seconds(10)) } catch { return } } while !Task.isCancelled
         }
+    }
+    /// Steps between message starts. Up first returns to the start of the message being read;
+    /// down past the last message lands on the bottom.
+    private func jump(_ step: Int) {
+        let ids = ["top"] + (conversation?.messages.map(\.id) ?? []) + ["bottom"]
+        let index = position.flatMap { ids.firstIndex(of: $0) } ?? (step > 0 ? 0 : ids.count - 1)
+        let partway = step < 0 && landed != ids[index] && ids[index] != "bottom" && ids[index] != "top"
+        let target = partway ? index : min(max(index + step, 0), ids.count - 1)
+        // The bottom marker is never the topmost view, so up from the bottom means the last message.
+        let resolved = step < 0 && ids[index] == "bottom" ? max(index - 1, 0) : target
+        withAnimation(.easeInOut(duration: 0.25)) { position = ids[resolved] }
+        landed = ids[resolved]
+        WKInterfaceDevice.current().play(.click)
     }
     private func load(earlier: Bool = false) async {
         guard !busy, let setup = store.api.setup else { return }; busy = true; defer { busy = false }
@@ -259,8 +289,9 @@ struct ConversationView: View {
 }
 struct ChildChatLink: View {
     let child: ChildChat
+    let open: () -> Void
     var body: some View {
-        NavigationLink(value: child.route) {
+        Button(action: open) {
             HStack(alignment: .top, spacing: 6) {
                 StatusIcon(status: child.status)
                 VStack(alignment: .leading, spacing: 2) {
@@ -498,6 +529,49 @@ struct NewChatView: View {
             .task { await store.refresh() }
             .sheet(isPresented: $choosingModel) { ModelPickerView(models: models, selected: model?.id) { modelId = $0.id; choosingModel = false } }
             .sheet(isPresented: $draft) { if let project { DraftView(route: nil, project: project, row: nil, startWithVoice: speak, modelId: $modelId) } }
+        }
+    }
+}
+
+/// Previous and next message start, in one capsule between Type and Speak.
+struct MessageJumpButtons: View {
+    let up: () -> Void
+    let down: () -> Void
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: up) { Image(systemName: "chevron.up").frame(width: 38, height: 34) }.accessibilityLabel("Previous message")
+            Divider().frame(height: 18)
+            Button(action: down) { Image(systemName: "chevron.down").frame(width: 38, height: 34) }.accessibilityLabel("Next message")
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 15, weight: .semibold))
+        .background(.thinMaterial, in: Capsule())
+    }
+}
+/// A chat image, shrunk by the gateway; kept in memory while the app runs.
+struct MessageImageView: View {
+    let route: ChatRoute
+    let image: MessageImage
+    @EnvironmentObject var store: WatchStore
+    @State private var loaded: UIImage?
+    @State private var failed = false
+    private static let cache = NSCache<NSString, UIImage>()
+    var body: some View {
+        Group {
+            if let loaded { Image(uiImage: loaded).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8)) }
+            else if failed { Label("Image unavailable", systemImage: "photo").font(.footnote).foregroundStyle(.secondary) }
+            else { RoundedRectangle(cornerRadius: 8).fill(.gray.opacity(0.2)).frame(height: 90).overlay(ProgressView()) }
+        }
+        .accessibilityLabel("Image")
+        .task(id: image.id) {
+            let key = "\(route.key)/\(image.id)" as NSString
+            if let cached = Self.cache.object(forKey: key) { loaded = cached; return }
+            do {
+                let data = try await store.api.data(route.endpoint + "/image?id=\(image.id.urlComponent)")
+                guard let decoded = UIImage(data: data) else { failed = true; return }
+                Self.cache.setObject(decoded, forKey: key)
+                loaded = decoded
+            } catch { if !error.isCancellation { failed = true } }
         }
     }
 }

@@ -78,7 +78,9 @@ struct WatchMessage: Codable, Identifiable, Hashable {
     let id: String
     let position: Int
     let role, text: String
+    var images: [MessageImage]?
 }
+struct MessageImage: Codable, Hashable { let id: String }
 struct Freshness: Codable { let name, asOf: String; var live: Bool }
 struct Counts: Codable { let snoozed, settled: Int }
 struct Overview: Codable { var items: [ChatRow]; let nextCursor: String?; let projects: [WatchProject]; var models: [WatchModel]?; let counts: Counts; var environments: [Freshness] }
@@ -147,6 +149,9 @@ extension String {
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }
     func request<T: Decodable>(_ endpoint: String, method: String = "GET", body: Data? = nil, type: String = "application/json", credential: String? = nil, using candidate: WatchSetup? = nil) async throws -> T {
+        try JSONDecoder().decode(T.self, from: await data(endpoint, method: method, body: body, type: type, credential: credential, using: candidate))
+    }
+    func data(_ endpoint: String, method: String = "GET", body: Data? = nil, type: String = "application/json", credential: String? = nil, using candidate: WatchSetup? = nil) async throws -> Data {
         guard let setup = candidate ?? setup, let url = URL(string: setup.url + endpoint) else { throw WatchFailure("Set up this Watch first.") }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -160,7 +165,7 @@ extension String {
             let error = try? JSONDecoder().decode(ErrorBody.self, from: data)
             throw WatchFailure(error?.error ?? (http.statusCode == 401 ? "Pair your Watch again. Access has expired or was revoked." : "Gateway unavailable. Your draft is kept."), status: http.statusCode)
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        return data
     }
     private struct ErrorBody: Codable { let error: String }
     func post<T: Decodable>(_ endpoint: String, _ body: [String: Any]) async throws -> T {

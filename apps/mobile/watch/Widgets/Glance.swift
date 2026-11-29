@@ -106,23 +106,20 @@ private func chatURL(_ chat: Glance.Chat) -> String {
     components.queryItems = [.init(name: "environmentId", value: chat.environmentId), .init(name: "threadId", value: chat.threadId), .init(name: "title", value: chat.title)]
     return components.url!.absoluteString
 }
+/// The icon carries the state, so the text is only the chat and its project. With several chats in
+/// one state, the earliest one leads and the rest show as "+N".
 private func headline(_ g: Glance) -> Headline {
+    func lead(_ bucket: Glance.Bucket, symbol: String, color: Color, shown: String, timer: Bool = false) -> Headline {
+        let top = bucket.top[0]
+        let more = bucket.count > 1 ? " +\(bucket.count - 1)" : ""
+        return Headline(symbol: symbol, color: color, title: top.title, detail: top.project + more, timerFrom: timer ? date(top.startedAt) : nil, url: bucket.count == 1 ? chatURL(top) : "t3watch://chats", shown: shown)
+    }
     if let top = g.attention.top.first {
-        let verb = ["approval": "Approve", "input": "Answer", "request": "Respond", "limited": "Usage limit"][top.status] ?? "Failed"
-        let symbol = ["approval": "hand.raised.fill", "input": "questionmark.bubble.fill", "request": "person.crop.circle.badge.questionmark"][top.status] ?? "exclamationmark.triangle.fill"
-        return g.attention.count == 1
-            ? Headline(symbol: symbol, color: Palette.move, title: top.title, detail: "\(verb) · \(top.project)", timerFrom: nil, url: chatURL(top), shown: "attention")
-            : Headline(symbol: symbol, color: Palette.move, title: "\(g.attention.count) need you", detail: "\(verb): \(top.title)", timerFrom: nil, url: "t3watch://chats", shown: "attention")
+        let symbol = ["approval": "hand.raised.fill", "input": "questionmark.bubble.fill", "request": "person.crop.circle.badge.questionmark", "limited": "gauge.with.dots.needle.100percent"][top.status] ?? "exclamationmark.triangle.fill"
+        return lead(g.attention, symbol: symbol, color: Palette.move, shown: "attention")
     }
-    if let top = g.ready.top.first {
-        let projects = Array(NSOrderedSet(array: g.ready.top.map(\.project))) as? [String] ?? []
-        return g.ready.count == 1
-            ? Headline(symbol: "checkmark.circle.fill", color: Palette.exercise, title: top.title, detail: "Ready · \(top.project)", timerFrom: nil, url: chatURL(top), shown: "ready")
-            : Headline(symbol: "checkmark.circle.fill", color: Palette.exercise, title: "\(g.ready.count) ready", detail: projects.joined(separator: ", "), timerFrom: nil, url: "t3watch://chats", shown: "ready")
-    }
-    if let top = g.working.top.first {
-        return Headline(symbol: "gearshape.fill", color: Palette.stand, title: g.working.count == 1 ? top.title : "\(g.working.count) working", detail: g.working.count == 1 ? top.project : top.title, timerFrom: date(top.startedAt), url: g.working.count == 1 ? chatURL(top) : "t3watch://chats", shown: "working")
-    }
+    if !g.ready.top.isEmpty { return lead(g.ready, symbol: "checkmark.circle.fill", color: Palette.exercise, shown: "ready") }
+    if !g.working.top.isEmpty { return lead(g.working, symbol: "gearshape.fill", color: Palette.stand, shown: "working", timer: true) }
     return Headline(symbol: "moon.zzz.fill", color: .secondary, title: "All quiet", detail: "", timerFrom: nil, url: "t3watch://chats", shown: "quiet")
 }
 
@@ -131,19 +128,22 @@ struct GlanceRectangular: View {
     var body: some View {
         if let g = entry.glance {
             let h = headline(g)
-            HStack(spacing: 7) {
-                UsageRings(claude: g.claude, codex: g.codex, line: 5.5).frame(width: 46, height: 46)
+            HStack(alignment: .center, spacing: 6) {
+                UsageRings(claude: g.claude, codex: g.codex, line: 5).frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 3) {
-                        Image(systemName: h.symbol).foregroundStyle(h.color).widgetAccentable()
-                        Text(h.title).lineLimit(1)
-                    }.font(.system(size: 15, weight: .semibold, design: .rounded))
+                    // The icon flows with the title, so a wrapped second line uses the full width.
+                    (Text(Image(systemName: h.symbol)).font(.system(size: 12, weight: .semibold)).foregroundColor(h.color) + Text(" " + h.title))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .lineLimit(h.shown == "quiet" ? 1 : 2).minimumScaleFactor(0.85)
                     Group {
-                        if h.shown == "quiet" { usageLine(g.claude, color: Palette.move) }
-                        else if let start = h.timerFrom { HStack(spacing: 3) { Text(start, style: .timer).monospacedDigit().foregroundStyle(Palette.stand); Text(h.detail).lineLimit(1) } }
-                        else { Text(h.detail).lineLimit(1) }
-                    }.font(.system(size: 13, design: .rounded)).foregroundStyle(.secondary)
-                    footer(g, shown: h.shown).font(.system(size: 12, weight: .medium, design: .rounded))
+                        if h.shown == "quiet" {
+                            usageLine(g.claude, color: Palette.move)
+                            usageLine(g.codex, color: Palette.stand)
+                        } else if let start = h.timerFrom {
+                            HStack(spacing: 3) { Text(start, style: .timer).monospacedDigit().foregroundStyle(Palette.stand).frame(maxWidth: 44, alignment: .leading); Text(h.detail).lineLimit(1) }
+                        } else { Text(h.detail).lineLimit(1) }
+                    }.font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
+                    if h.shown != "quiet" { footer(g, shown: h.shown).font(.system(size: 12, weight: .medium, design: .rounded)) }
                 }
                 Spacer(minLength: 0)
             }
@@ -154,7 +154,7 @@ struct GlanceRectangular: View {
         }
     }
     private func percent(_ ring: Glance.Ring?) -> String { ring?.remaining.map { "\($0)%" } ?? "–" }
-    /// "62% Claude · 5h": the quiet state spells out both rings, one per line.
+    /// "53% Claude · 5h": the quiet state spells out both rings, one per line.
     private func usageLine(_ ring: Glance.Ring?, color: Color) -> some View {
         HStack(spacing: 3) {
             Text(percent(ring)).foregroundStyle(color)
@@ -163,15 +163,11 @@ struct GlanceRectangular: View {
     }
     @ViewBuilder private func footer(_ g: Glance, shown: String) -> some View {
         HStack(spacing: 6) {
+            Text(percent(g.claude)).foregroundStyle(Palette.move)
+            Text(percent(g.codex)).foregroundStyle(Palette.stand)
             if shown != "attention" && g.attention.count > 0 { Label("\(g.attention.count)", systemImage: "hand.raised.fill").foregroundStyle(Palette.move) }
             if shown != "working" && g.working.count > 0 { Label("\(g.working.count)", systemImage: "gearshape.fill").foregroundStyle(Palette.stand) }
             if shown != "ready" && g.ready.count > 0 { Label("\(g.ready.count)", systemImage: "checkmark.circle.fill").foregroundStyle(Palette.exercise) }
-            if shown == "quiet" {
-                usageLine(g.codex, color: Palette.stand).foregroundStyle(.secondary).font(.system(size: 13, design: .rounded))
-            } else {
-                Text(percent(g.claude)).foregroundStyle(Palette.move)
-                Text(percent(g.codex)).foregroundStyle(Palette.stand)
-            }
             if entry.stale { Image(systemName: "wifi.slash").foregroundStyle(.secondary) }
         }
         .labelStyle(CompactLabel())
@@ -219,10 +215,10 @@ struct GlanceWidget: Widget {
 
 extension Glance {
     static let sample = Glance(
-        claude: Ring(name: "Claude", account: nil, window: "5h", remaining: 62, resetsAt: nil),
+        claude: Ring(name: "Claude", account: nil, window: "5h", remaining: 53, resetsAt: nil),
         codex: Ring(name: "Codex", account: "mejkyss", window: "Weekly", remaining: 80, resetsAt: nil),
         attention: Bucket(count: 0, top: []),
-        ready: Bucket(count: 1, top: [Chat(environmentId: "e", threadId: "t", title: "Fix watch transcription", project: "T3 Code", status: "ready", startedAt: nil)]),
+        ready: Bucket(count: 2, top: [Chat(environmentId: "e", threadId: "t", title: "Two-Mac Sync for the Watch gateway and hub", project: "T3 Code", status: "ready", startedAt: nil)]),
         working: Bucket(count: 2, top: []),
         live: true, asOf: "")
 }

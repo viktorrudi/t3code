@@ -12,12 +12,13 @@ type GlanceRow = {
   startedAt: string | null;
 };
 
-// The ring shows whichever window runs out first, as that is the one that stops work.
-function ring(track: SidebarUsageTrack | undefined) {
+// Claude's 5h window and Codex's weekly window are the ones that pace a working day; another
+// window only shows when that one is missing.
+function ring(track: SidebarUsageTrack | undefined, preferred: string) {
   if (!track) return null;
-  const window = track.windows
-    .filter((w) => w.percent !== null)
-    .sort((a, b) => a.percent! - b.percent!)[0];
+  const known = track.windows.filter((w) => w.percent !== null);
+  const window =
+    known.find((w) => w.label === preferred) ?? known.sort((a, b) => a.percent! - b.percent!)[0];
   return {
     name: track.name,
     account: track.account,
@@ -52,8 +53,14 @@ export function glance(
     .sort((a, b) => Date.parse(a.startedAt ?? "") - Date.parse(b.startedAt ?? ""));
   const { personal } = sidebarUsageRings(providers, undefined, lastUsed);
   return {
-    claude: ring(personal.find((t) => t.name === "Claude")),
-    codex: ring(personal.find((t) => t.name === "Codex")),
+    claude: ring(
+      personal.find((t) => t.name === "Claude"),
+      "5h",
+    ),
+    codex: ring(
+      personal.find((t) => t.name === "Codex"),
+      "Weekly",
+    ),
     attention: { count: attention.length, top: attention.slice(0, 3).map(pick) },
     ready: { count: ready.length, top: ready.slice(0, 3).map(pick) },
     working: { count: working.length, top: working.slice(0, 3).map(pick) },
