@@ -5,9 +5,18 @@ struct ProjectBadge: View {
     let icon: ProjectIcon?
     let title: String
     var size: CGFloat = 22
+    @ObservedObject private var favicons = FaviconLoader.shared
     var body: some View {
+        if let path = icon?.favicon, let image = favicons.images[path] {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.22)).accessibilityHidden(true)
+        } else {
+            fallback.task(id: icon?.favicon) { if let path = icon?.favicon { await favicons.load(path) } }
+        }
+    }
+    private var fallback: some View {
         let color = Self.color(icon?.color, fallback: title)
-        ZStack {
+        return ZStack {
             RoundedRectangle(cornerRadius: size * 0.28).fill(icon?.text?.isEmoji == true ? Color.gray.opacity(0.25) : color)
             if let symbol = icon?.symbol { Image(systemName: symbol).font(.system(size: size * 0.5, weight: .semibold)) }
             else { Text(icon?.text ?? String(title.prefix(1)).uppercased()).font(.system(size: size * (icon?.text?.isEmoji == true ? 0.62 : 0.5), weight: .bold)).minimumScaleFactor(0.5) }
@@ -33,6 +42,23 @@ struct ProjectBadge: View {
             // A stable color per project keeps rows tellable apart when it has no icon color.
             let palette: [Color] = [.indigo, .teal, .orange, .pink, .blue, .green, .purple, .cyan]
             return palette[Int(fallback.unicodeScalars.reduce(0) { ($0 &* 31 &+ $1.value) % 9973 }) % palette.count]
+        }
+    }
+}
+
+/// Repository favicons from the gateway, fetched once per launch; a project without one keeps its monogram.
+@MainActor final class FaviconLoader: ObservableObject {
+    static let shared = FaviconLoader()
+    @Published private(set) var images: [String: UIImage] = [:]
+    private var tried = Set<String>()
+    var api: WatchAPI?
+    func load(_ path: String) async {
+        guard let api, tried.insert(path).inserted else { return }
+        do {
+            if let image = UIImage(data: try await api.data(path)) { images[path] = image }
+        } catch {
+            // A project without a favicon stays a monogram; anything else may work on a later view.
+            if (error as? WatchFailure)?.status != 404 { tried.remove(path) }
         }
     }
 }

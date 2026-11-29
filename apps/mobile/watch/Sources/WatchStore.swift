@@ -18,6 +18,7 @@ import WidgetKit
     @Published var showNewChat = false
     @Published var newChatPicksProject = false
     @Published var showQuickChat = false
+    @Published var showUsage = false
     /// Where the last chat from this Watch started; new chats start there.
     var lastProject: String? {
         get { UserDefaults.standard.string(forKey: "watch.lastProject") }
@@ -35,6 +36,7 @@ import WidgetKit
     override init() {
         super.init()
         api.setup = WatchKeychain.load()
+        FaviconLoader.shared.api = api
         #if DEBUG && targetEnvironment(simulator)
         // Simulator checks pass a setup through SIMCTL_CHILD_T3_WATCH_SIMULATOR_SETUP; release and device builds omit this.
         if let raw = ProcessInfo.processInfo.environment["T3_WATCH_SIMULATOR_SETUP"] { api.setup = try? JSONDecoder().decode(WatchSetup.self, from: Data(raw.utf8)).validated() }
@@ -117,25 +119,27 @@ import WidgetKit
         } catch { self.error = error.localizedDescription }
     }
     private var glanceReloadedAt = Date.distantPast
-    /// Asks the wide complication to fetch again; WidgetKit also refreshes it on its own schedule.
+    /// Asks the agents and usage complications to fetch again; WidgetKit also refreshes it on its own schedule.
     func reloadGlance(force: Bool = false) {
         guard force || Date().timeIntervalSince(glanceReloadedAt) > 60 else { return }
         glanceReloadedAt = Date()
         WidgetCenter.shared.reloadTimelines(ofKind: "glance")
+        WidgetCenter.shared.reloadTimelines(ofKind: "usage")
     }
     /// Complications open `t3watch://new-chat` (the project list), `t3watch://quick-chat` (dictation),
     /// `t3watch://chats` and `t3watch://chat?environmentId=…&threadId=…&title=…`.
     func open(_ url: URL) {
         guard paired, url.scheme == "t3watch" else { return }
-        if url.host == "chats" { path = []; showNewChat = false; showQuickChat = false }
+        if url.host == "chats" { path = []; showNewChat = false; showQuickChat = false; showUsage = false }
+        if url.host == "usage" { path = []; showNewChat = false; showQuickChat = false; showUsage = true }
         if url.host == "chat", let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
            let environmentId = items.first(where: { $0.name == "environmentId" })?.value,
            let threadId = items.first(where: { $0.name == "threadId" })?.value {
-            showNewChat = false; showQuickChat = false
+            showNewChat = false; showQuickChat = false; showUsage = false
             path = [ChatRoute(environmentId: environmentId, threadId: threadId, title: items.first(where: { $0.name == "title" })?.value ?? "Opening chat")]
         }
-        if url.host == "new-chat" { path = []; showQuickChat = false; newChatPicksProject = true; showNewChat = true }
-        if url.host == "quick-chat" { path = []; showNewChat = false; showQuickChat = true }
+        if url.host == "new-chat" { path = []; showQuickChat = false; showUsage = false; newChatPicksProject = true; showNewChat = true }
+        if url.host == "quick-chat" { path = []; showNewChat = false; showUsage = false; showQuickChat = true }
     }
     func openNotification(_ route: ChatRoute) {
         guard paired else { return }

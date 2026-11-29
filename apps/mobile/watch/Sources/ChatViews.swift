@@ -31,6 +31,7 @@ struct OverviewView: View {
             if store.shelf == "active" {
                 Button("Snoozed \(store.overview?.counts.snoozed ?? 0)", systemImage: "moon") { selectShelf("snoozed") }
                 Button("Settled \(store.overview?.counts.settled ?? 0)", systemImage: "checkmark.circle") { selectShelf("settled") }
+                Button("Usage", systemImage: "gauge.with.dots.needle.67percent") { store.showUsage = true }
             } else { Button("Back to active chats") { selectShelf("active") } }
             Button("Quick chat defaults", systemImage: "bolt.fill") { quickSettings = true }
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
@@ -42,6 +43,7 @@ struct OverviewView: View {
             ToolbarItem(placement: .topBarLeading) { Button("Scope", systemImage: "square.grid.2x2") { scopeSheet = true } }
             ToolbarItem(placement: .topBarTrailing) { Button("New chat", systemImage: "plus") { store.newChatPicksProject = false; store.showNewChat = true } }
         }
+        .navigationDestination(isPresented: $store.showUsage) { UsageView() }
         .sheet(isPresented: $scopeSheet) { ScopeView() }
         .sheet(isPresented: $store.showNewChat) { NewChatView(pickProject: store.newChatPicksProject) }
         .sheet(isPresented: $store.showQuickChat) { QuickChatView() }
@@ -206,12 +208,8 @@ struct ConversationView: View {
                             .tint(WatchPalette.move)
                     } else if ["approval", "input", "request", "failed", "limited"].contains(c.row.status) { Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status) }.padding(8).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10)) }
                     if c.nextCursor != nil { Button("Earlier messages") { Task { await load(earlier: true) } }.disabled(busy) }
-                    ForEach(c.messages) { message in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(message.role).font(.caption).foregroundStyle(message.role == "You" ? WatchPalette.stand : .secondary)
-                            ForEach(message.images ?? [], id: \.id) { MessageImageView(route: route, image: $0) }
-                            if !message.text.isEmpty { LongMessageText(text: message.text) }
-                        }
+                    ForEach(Array(c.messages.enumerated()), id: \.element.id) { index, message in
+                        MessageRow(route: route, message: message, continues: index > 0 && c.messages[index - 1].role == message.role).equatable()
                     }
                     if c.messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
                     Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status, live: c.row.live) }.font(.footnote).foregroundStyle(.secondary)
@@ -227,8 +225,12 @@ struct ConversationView: View {
             .scrollTargetLayout()
         }
         .scrollPosition(id: $position, anchor: .top)
-        .onChange(of: conversation?.messages.last?.id, initial: true) { _, last in if last != nil { position = "bottom"; landed = nil } }
-        .navigationTitle("Chat")
+        .onChange(of: conversation?.messages.landing, initial: true) { previous, landing in
+            // Open on the latest answer, and follow new ones while you are reading the latest.
+            guard let landing, previous == nil || position == previous || position == "bottom" || position == nil else { return }
+            position = landing; landed = landing
+        }
+        .navigationTitle(conversation?.row.title ?? route.title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button("Details", systemImage: "ellipsis") { details = true }.disabled(conversation == nil) }
             ToolbarItemGroup(placement: .bottomBar) {
@@ -245,17 +247,23 @@ struct ConversationView: View {
             repeat { await load(); do { try await Task.sleep(for: .seconds(10)) } catch { return } } while !Task.isCancelled
         }
     }
-    /// Steps between message starts. Up first returns to the start of the message being read;
-    /// down past the last message lands on the bottom.
+    /// Steps between your messages and the start of each agent answer, skipping the notes between
+    /// tool calls. Up first returns to the start of the answer being read; down ends at the bottom.
     private func jump(_ step: Int) {
-        let ids = ["top"] + (conversation?.messages.map(\.id) ?? []) + ["bottom"]
-        let index = position.flatMap { ids.firstIndex(of: $0) } ?? (step > 0 ? 0 : ids.count - 1)
-        let partway = step < 0 && landed != ids[index] && ids[index] != "bottom" && ids[index] != "top"
-        let target = partway ? index : min(max(index + step, 0), ids.count - 1)
-        // The bottom marker is never the topmost view, so up from the bottom means the last message.
-        let resolved = step < 0 && ids[index] == "bottom" ? max(index - 1, 0) : target
-        withAnimation(.easeInOut(duration: 0.25)) { position = ids[resolved] }
-        landed = ids[resolved]
+        let messages = conversation?.messages ?? []
+        let all = ["top"] + messages.map(\.id) + ["bottom"]
+        let stops = ["top"] + messages.anchors + ["bottom"]
+        let current = all.firstIndex(of: position ?? "") ?? (step > 0 ? 0 : all.count - 1)
+        let order = stops.compactMap { all.firstIndex(of: $0) }
+        let target: Int
+        if step > 0 { target = order.first { $0 > current } ?? all.count - 1 }
+        else if all[current] == "bottom" { target = order.dropLast().last ?? 0 }
+        else {
+            let start = order.last { $0 <= current } ?? 0
+            target = start == current && landed == all[current] ? (order.last { $0 < current } ?? 0) : start
+        }
+        withAnimation(.easeOut(duration: 0.18)) { position = all[target] }
+        landed = all[target]
         WKInterfaceDevice.current().play(.click)
     }
     private func load(earlier: Bool = false) async {
@@ -302,6 +310,24 @@ struct ChildChatLink: View {
         }
     }
 }
+/// One message; equatable so scrolling, which moves the scroll position, never re-renders it.
+struct MessageRow: View, Equatable {
+    let route: ChatRoute
+    let message: WatchMessage
+    let continues: Bool
+    static func == (a: Self, b: Self) -> Bool { a.message == b.message && a.continues == b.continues && a.route == b.route }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if !continues { Text(message.role).font(.caption).foregroundStyle(message.role == "You" ? WatchPalette.stand : .secondary) }
+            ForEach(message.images ?? [], id: \.id) { MessageImageView(route: route, image: $0) }
+            if !message.text.isEmpty {
+                // Notes between tool calls read quieter than the answer.
+                if message.isCommentary { LongMessageText(text: message.text).font(.footnote).foregroundStyle(.secondary) }
+                else { LongMessageText(text: message.text) }
+            }
+        }
+    }
+}
 struct LongMessageText: View {
     let text: String
     @State private var length = 4000
@@ -313,7 +339,7 @@ struct LongMessageText: View {
 /// Renders the block markdown agents write (headings, lists, quotes, code) with inline styling.
 struct MarkdownText: View {
     let blocks: [MarkdownBlock]
-    init(text: String) { blocks = MarkdownBlock.parse(text) }
+    init(text: String) { blocks = MarkdownBlock.cached(text) }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
@@ -335,6 +361,14 @@ struct MarkdownText: View {
 }
 enum MarkdownBlock: Equatable {
     case heading(String), paragraph(String), item(String, String, Int), quote(String), code(String), rule
+    @MainActor private static var cache: [String: [MarkdownBlock]] = [:]
+    @MainActor static func cached(_ text: String) -> [MarkdownBlock] {
+        if let hit = cache[text] { return hit }
+        if cache.count > 300 { cache.removeAll() }
+        let blocks = parse(text)
+        cache[text] = blocks
+        return blocks
+    }
     static func parse(_ text: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = [], paragraph: [String] = [], code: [String]?
         func flush() { if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] } }

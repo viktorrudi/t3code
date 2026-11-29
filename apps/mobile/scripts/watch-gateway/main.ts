@@ -17,8 +17,8 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type ServerConfig,
+  type EnvironmentId,
   type OrchestrationProjectShell,
-  type OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts";
 import { effectiveSpeechLanguage, encodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import { watchEnvironment, pairEnvironment, type HubConnection } from "../push-hub/environment.ts";
@@ -31,7 +31,9 @@ import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import { nestChildren, projectRows, revision } from "./projection.ts";
 import { glance } from "./glance.ts";
+import { usageAccounts } from "./usage.ts";
 import { pendingRequests, responseCommand } from "./requests.ts";
+import { carriesImage, messages } from "./messages.ts";
 import { providerInstancesLastUsed } from "@t3tools/client-runtime/sidebar-usage";
 import {
   allowsProject,
@@ -104,7 +106,7 @@ const iconSymbols: Record<string, string> = {
   camera: "camera.fill",
 };
 // The Watch cannot draw Lucide icons, so common ones map to SF Symbols and the rest to a monogram.
-function projectIcon(p: OrchestrationProjectShell, scratch: boolean) {
+function projectIcon(p: OrchestrationProjectShell, scratch: boolean, environmentId: string) {
   const icon = p.projectIcon;
   const monogram =
     p.title
@@ -116,7 +118,9 @@ function projectIcon(p: OrchestrationProjectShell, scratch: boolean) {
   if (icon?.kind === "monogram") return { symbol: null, text: icon.text, color: icon.color };
   if (icon?.kind === "lucide")
     return { symbol: iconSymbols[icon.name] ?? null, text: monogram, color: icon.color };
-  return { symbol: null, text: monogram, color: null };
+  // Without an override the desktop shows the repository's favicon; the Watch asks for it.
+  const favicon = `/watch/v1/project-icon?environmentId=${encodeURIComponent(environmentId)}&projectId=${encodeURIComponent(p.id)}`;
+  return { symbol: null, text: monogram, color: null, favicon };
 }
 function newChatDefaults(e: Environment, p: OrchestrationProjectShell, server = e.server) {
   if (!server) return undefined;
@@ -132,29 +136,63 @@ function newChatDefaults(e: Environment, p: OrchestrationProjectShell, server = 
 }
 const runFile = NodeUtil.promisify(NodeChildProcess.execFile);
 class ImageReply {
-  constructor(readonly bytes: Buffer) {}
+  constructor(
+    readonly bytes: Buffer,
+    readonly type = "image/jpeg",
+  ) {}
 }
 const watchImages = new Map<string, Buffer>();
 // Chat images can be 10 MB; the Watch gets a small JPEG made with macOS's own sips.
 async function watchImage(key: string, original: Uint8Array) {
   const cached = watchImages.get(key);
   if (cached) return cached;
+  const small = await convertImage(original, "in", (dir) =>
+    runFile(
+      "/usr/bin/sips",
+      ["-Z", "448", "-s", "format", "jpeg", "-s", "formatOptions", "70", "in", "--out", "out"],
+      { cwd: dir, timeout: 20_000 },
+    ),
+  );
+  watchImages.set(key, small);
+  if (watchImages.size > 40) watchImages.delete(watchImages.keys().next().value!);
+  return small;
+}
+async function convertImage(
+  original: Uint8Array,
+  name: string,
+  convert: (dir: string) => Promise<unknown>,
+  output = "out",
+) {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-watch-image-"));
   try {
-    await NodeFSP.writeFile(NodePath.join(dir, "in"), original);
-    await runFile(
-      "/usr/bin/sips",
-      ["-Z", "448", "-s", "format", "jpeg", "-s", "formatOptions", "70", "in", "--out", "out.jpg"],
-      { cwd: dir, timeout: 20_000 },
-    );
-    const small = await NodeFSP.readFile(NodePath.join(dir, "out.jpg"));
-    watchImages.set(key, small);
-    if (watchImages.size > 40) watchImages.delete(watchImages.keys().next().value!);
-    return small;
+    await NodeFSP.writeFile(NodePath.join(dir, name), original);
+    await convert(dir);
+    return await NodeFSP.readFile(NodePath.join(dir, output));
   } finally {
     await NodeFSP.rm(dir, { recursive: true, force: true });
   }
 }
+// sips cannot read SVG, so those render through Quick Look, as Finder previews them.
+function faviconPng(icon: { bytes: Uint8Array; name: string }) {
+  if (icon.name.toLowerCase().endsWith(".svg"))
+    return convertImage(
+      icon.bytes,
+      "icon.svg",
+      (dir) =>
+        runFile("/usr/bin/qlmanage", ["-t", "-s", "96", "-o", ".", "icon.svg"], {
+          cwd: dir,
+          timeout: 20_000,
+        }),
+      "icon.svg.png",
+    );
+  return convertImage(icon.bytes, "icon", (dir) =>
+    runFile("/usr/bin/sips", ["-Z", "96", "-s", "format", "png", "icon", "--out", "out"], {
+      cwd: dir,
+      timeout: 20_000,
+    }),
+  );
+}
+const favicons = new Map<string, { png: Buffer | null; at: number }>();
 const bodySchema = Schema.Struct({
   commandId: Schema.String,
   text: Schema.optional(Schema.String),
@@ -183,42 +221,6 @@ const decodeUndoReceipt = Schema.decodeUnknownSync(
   }),
 );
 const decodeSpeechStatus = Schema.decodeUnknownSync(EnvironmentSpeechStatus);
-function messages(items: readonly OrchestrationV2ProjectedTurnItem[]) {
-  return items.flatMap(({ item, position }) => {
-    if (item.type === "user_message" || item.type === "assistant_message")
-      return [
-        {
-          id: item.id,
-          position,
-          role: item.type === "user_message" ? "You" : "Agent",
-          text: item.text,
-          images:
-            item.type === "user_message"
-              ? item.attachments.flatMap((a) => (a.type === "image" ? [{ id: a.id }] : []))
-              : [],
-        },
-      ];
-    if (item.type === "user_input_request")
-      return [
-        {
-          id: item.id,
-          position,
-          role: "Needs input",
-          text: item.questions.map((q) => q.question).join("\n\n"),
-        },
-      ];
-    if (item.type === "approval_request")
-      return [
-        {
-          id: item.id,
-          position,
-          role: "Needs approval",
-          text: [item.prompt, item.reason].filter(Boolean).join("\n") || item.requestKind,
-        },
-      ];
-    return [];
-  });
-}
 const decodeWatchBoundary0 = Schema.decodeUnknownSync(Config);
 const decodeWatchBoundary1 = Schema.decodeUnknownSync(
   Schema.Record(Schema.String, Schema.Array(Schema.String)),
@@ -484,6 +486,59 @@ async function main() {
           asOf: new Date().toISOString(),
         };
       }
+      if (req.method === "GET" && url.pathname === "/watch/v1/usage") {
+        const allowed = environments.filter((e) => grant.projects[e.config.environmentId]);
+        return {
+          accounts: usageAccounts(
+            new Map(
+              allowed.map((e) => [
+                e.config.environmentId as EnvironmentId,
+                { entry: { target: { label: e.config.name } }, serverConfig: e.server ?? null },
+              ]),
+            ),
+            Date.now(),
+          ),
+          live: allowed.some((e) => !!e.connection),
+          asOf: new Date().toISOString(),
+        };
+      }
+      if (req.method === "GET" && url.pathname === "/watch/v1/project-icon") {
+        const environmentId = url.searchParams.get("environmentId") ?? "";
+        const projectId = url.searchParams.get("projectId") ?? "";
+        requireProject(grant, environmentId, projectId);
+        const key = `${environmentId}/${projectId}`;
+        const cached = favicons.get(key);
+        let png = cached && cached.at + 6 * 3_600_000 > now ? cached.png : undefined;
+        if (png === undefined) {
+          const project = environments
+            .find((e) => e.config.environmentId === environmentId)
+            ?.projects.find((p) => p.id === projectId);
+          if (!project) throw new WatchError(404, "Project not found.");
+          // The same repository on another Mac may have the favicon this checkout lacks.
+          const sources = environments
+            .flatMap((e) => e.projects.map((p) => ({ e, p })))
+            .filter(
+              ({ e, p }) =>
+                e.connection &&
+                !p.projectIcon &&
+                (p === project ||
+                  p.title.trim().toLowerCase() === project.title.trim().toLowerCase()),
+            )
+            .toSorted((a, b) => Number(b.p === project) - Number(a.p === project));
+          png = null;
+          for (const { e, p } of sources) {
+            const icon = await e
+              .connection!.projectFavicon(p.workspaceRoot, p.faviconPath)
+              .catch(() => null);
+            if (!icon) continue;
+            png = await faviconPng(icon).catch(() => null);
+            if (png) break;
+          }
+          favicons.set(key, { png, at: now });
+        }
+        if (!png) throw new WatchError(404, "This project has no icon.");
+        return new ImageReply(png, "image/png");
+      }
       if (req.method === "GET" && url.pathname === "/watch/v1/overview") {
         const scope = url.searchParams.get("scope");
         const scoped = nestChildren(rows).filter(
@@ -516,7 +571,7 @@ async function main() {
                 environmentId: e.config.environmentId,
                 projectId: p.id,
                 title: scratch ? "No project" : p.title,
-                icon: projectIcon(p, scratch),
+                icon: projectIcon(p, scratch, e.config.environmentId),
                 environment: e.config.name,
                 model: !defaults
                   ? "Defaults unavailable"
@@ -596,12 +651,9 @@ async function main() {
           ),
         );
         const segment = thread.id.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
-        const listed = [
-          ...value.projection.turnItems,
-          ...value.projection.visibleTurnItems.map((v) => v.item),
-        ].some(
-          (item) =>
-            item.type === "user_message" && item.attachments.some((a) => a.id === attachmentId),
+        const listed = carriesImage(
+          [...value.projection.turnItems, ...value.projection.visibleTurnItems.map((v) => v.item)],
+          attachmentId,
         );
         if (!listed && !attachmentId.toLowerCase().startsWith(`${segment}-`))
           throw new WatchError(404, "Image not found in this chat.");
@@ -629,13 +681,14 @@ async function main() {
               null)
             : null,
         };
+        const running = found.status === "working" ? thread.latestRunId : null;
         if (cursor) {
           const value = decodeWatchBoundary4(
             await connection.request(
               `/api/orchestration/threads/${encodeURIComponent(thread.id)}/history?view=conversation&cursor=${encodeURIComponent(cursor)}`,
             ),
           );
-          return { row, messages: messages(value.items), nextCursor: value.nextCursor };
+          return { row, messages: messages(value.items, running), nextCursor: value.nextCursor };
         }
         const value = decodeWatchBoundary5(
           await connection.request(
@@ -655,7 +708,7 @@ async function main() {
             .catch(() => {});
         return {
           row,
-          messages: messages(value.projection.visibleTurnItems),
+          messages: messages(value.projection.visibleTurnItems, running),
           nextCursor: value.historyCursor,
           requests: pendingRequests(value.projection),
         };
@@ -983,7 +1036,7 @@ async function main() {
     })()
       .then((value) => {
         if (value instanceof ImageReply) {
-          res.setHeader("Content-Type", "image/jpeg");
+          res.setHeader("Content-Type", value.type);
           res.setHeader("Cache-Control", "private, max-age=86400");
           return void res.writeHead(200).end(value.bytes);
         }

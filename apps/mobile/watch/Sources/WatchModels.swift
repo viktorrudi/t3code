@@ -66,7 +66,11 @@ extension Overview {
         return (models ?? []).filter { $0.environmentId == environmentId && !disabled.contains($0.instanceId) }
     }
 }
-struct ProjectIcon: Codable, Hashable { let symbol, text, color: String? }
+struct ProjectIcon: Codable, Hashable {
+    let symbol, text, color: String?
+    /// Gateway path of the repository favicon, for projects without their own icon.
+    let favicon: String?
+}
 struct WatchModel: Codable, Identifiable, Hashable {
     let id, environmentId, instanceId, model, label: String
     let name, provider, driver: String?
@@ -78,7 +82,43 @@ struct WatchMessage: Codable, Identifiable, Hashable {
     let id: String
     let position: Int
     let role, text: String
+    /// "answer" or "commentary" for the agent: the notes between tool calls are commentary.
+    var kind: String?
     var images: [MessageImage]?
+    var isCommentary: Bool { role == "Agent" && kind == "commentary" }
+}
+extension [WatchMessage] {
+    /// Where the jump buttons stop: your messages, requests, and the start of each agent answer.
+    /// A run still working has no answer yet, so its first note stands in.
+    var anchors: [String] {
+        var result: [String] = []
+        for (index, message) in enumerated() {
+            let previous = index > 0 ? self[index - 1] : nil
+            if message.role != "Agent" { result.append(message.id) }
+            else if !message.isCommentary {
+                // An answer in several blocks is one stop.
+                if previous?.role != "Agent" || previous?.isCommentary == true { result.append(message.id) }
+            } else if previous?.role != "Agent", !self[index...].prefix(while: { $0.role == "Agent" }).contains(where: { !$0.isCommentary }) {
+                result.append(message.id)
+            }
+        }
+        return result
+    }
+    /// Where a chat opens: the start of the latest agent answer, or your message if you wrote since.
+    var landing: String? {
+        let written = lastIndex { $0.role != "Agent" }
+        guard var index = lastIndex(where: { $0.role == "Agent" && !$0.isCommentary }), index > (written ?? -1) else { return written.map { self[$0].id } ?? anchors.last }
+        while index > 0, self[index - 1].role == "Agent", !self[index - 1].isCommentary { index -= 1 }
+        return self[index].id
+    }
+}
+/// Every account's limits from /watch/v1/usage.
+struct UsageReport: Codable {
+    struct Window: Codable, Hashable { let label: String; let remaining: Int; let pace: Int?; let resetsAt: String? }
+    struct Account: Codable, Identifiable, Hashable { let key, driver, name, account, color, checkedAt: String; let windows: [Window]; var id: String { key } }
+    let accounts: [Account]
+    let live: Bool
+    let asOf: String
 }
 struct MessageImage: Codable, Hashable { let id: String }
 struct Freshness: Codable { let name, asOf: String; var live: Bool }

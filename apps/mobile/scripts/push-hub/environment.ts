@@ -21,6 +21,7 @@ import {
 } from "@t3tools/client-runtime/authorization";
 import { DpopProof } from "@t3tools/client-runtime/relay";
 import { DpopPublicJwk } from "@t3tools/shared/dpop";
+import { isProjectFaviconFallbackUrl } from "@t3tools/shared/projectFavicon";
 import * as Clock from "effect/Clock";
 import * as Redacted from "effect/Redacted";
 import * as Effect from "effect/Effect";
@@ -78,6 +79,11 @@ export interface HubConnection {
   refreshProviders: () => Promise<unknown>;
   /** Bytes of a stored chat attachment, read through a short-lived signed asset URL. */
   attachment: (attachmentId: string) => Promise<Uint8Array>;
+  /** The project's favicon as the desktop sidebar shows it, or null when the project has none. */
+  projectFavicon: (
+    cwd: string,
+    path: string | null | undefined,
+  ) => Promise<{ bytes: Uint8Array; name: string } | null>;
   request: (path: string, init?: RequestInit) => Promise<unknown>;
   dispatch: (command: unknown) => Promise<unknown>;
   launch: (input: unknown) => Promise<{ threadId: string }>;
@@ -188,6 +194,14 @@ export async function watchEnvironment(
         );
         const client = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
         const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+        const readAsset = async (relativeUrl: string) => {
+          const response = await fetch(new URL(relativeUrl, environment.origin), {
+            redirect: "error",
+            signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+          });
+          if (!response.ok) throw new Error(`Asset request failed (${response.status})`);
+          return new Uint8Array(await response.arrayBuffer());
+        };
         const readQuestion = async (threadId: string, requestId: string) => {
           const snapshot = await runPromise(
             client["orchestration.subscribeThread"]({
@@ -223,12 +237,18 @@ export async function watchEnvironment(
               }),
               { signal },
             );
-            const response = await fetch(new URL(minted.relativeUrl, environment.origin), {
-              redirect: "error",
-              signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-            });
-            if (!response.ok) throw new Error(`Attachment request failed (${response.status})`);
-            return new Uint8Array(await response.arrayBuffer());
+            return readAsset(minted.relativeUrl);
+          },
+          projectFavicon: async (cwd, path) => {
+            const minted = await runPromise(
+              client["assets.createUrl"]({
+                resource: { _tag: "project-favicon", cwd, ...(path ? { path } : {}) },
+              }),
+              { signal },
+            );
+            if (isProjectFaviconFallbackUrl(minted.relativeUrl)) return null;
+            const name = new URL(minted.relativeUrl, environment.origin).pathname.split("/").pop();
+            return { bytes: await readAsset(minted.relativeUrl), name: name ?? "favicon" };
           },
           request: async (path, init = {}) => {
             const url = new URL(path, environment.origin);

@@ -14,11 +14,13 @@ type GlanceRow = {
 
 // Claude's 5h window and Codex's weekly window are the ones that pace a working day; another
 // window only shows when that one is missing.
-function ring(track: SidebarUsageTrack | undefined, preferred: string) {
+function ring(track: SidebarUsageTrack | undefined, preferred: string, fallback = true) {
   if (!track) return null;
   const known = track.windows.filter((w) => w.percent !== null);
   const window =
-    known.find((w) => w.label === preferred) ?? known.sort((a, b) => a.percent! - b.percent!)[0];
+    known.find((w) => w.label === preferred) ??
+    (fallback ? known.toSorted((a, b) => a.percent! - b.percent!)[0] : undefined);
+  if (!fallback && !window) return null;
   return {
     name: track.name,
     account: track.account,
@@ -52,15 +54,17 @@ export function glance(
     .filter((r) => r.status === "working")
     .sort((a, b) => Date.parse(a.startedAt ?? "") - Date.parse(b.startedAt ?? ""));
   const { personal } = sidebarUsageRings(providers, undefined, lastUsed);
+  const claude = personal.find((t) => t.name === "Claude");
+  const codex = personal.find((t) => t.name === "Codex");
   return {
-    claude: ring(
-      personal.find((t) => t.name === "Claude"),
-      "5h",
-    ),
-    codex: ring(
-      personal.find((t) => t.name === "Codex"),
-      "Weekly",
-    ),
+    claude: ring(claude, "5h"),
+    codex: ring(codex, "Weekly"),
+    // The small usage complication nests every personal window it can fit.
+    rings: [
+      ring(claude, "5h", false),
+      ring(claude, "Weekly", false),
+      ring(codex, "Weekly", false),
+    ].filter((r) => r !== null),
     attention: { count: attention.length, top: attention.slice(0, 3).map(pick) },
     ready: { count: ready.length, top: ready.slice(0, 3).map(pick) },
     working: { count: working.length, top: working.slice(0, 3).map(pick) },

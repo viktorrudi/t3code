@@ -8,6 +8,8 @@ struct Glance: Codable {
     struct Chat: Codable { let environmentId, threadId, title, project, status: String; let startedAt: String? }
     struct Bucket: Codable { let count: Int; let top: [Chat] }
     let claude, codex: Ring?
+    /// Claude 5h, Claude weekly and Codex weekly, for the nested usage complication.
+    let rings: [Ring]?
     let attention, ready, working: Bucket
     let live: Bool
     let asOf: String
@@ -77,11 +79,11 @@ struct UsageRings: View {
     var line: CGFloat = 6
     var body: some View {
         ZStack {
-            ring(claude, color: Palette.move, inset: 0)
-            ring(codex, color: Palette.stand, inset: line + 1.5)
+            Self.ring(claude, color: Palette.move, inset: 0, line: line)
+            Self.ring(codex, color: Palette.stand, inset: line + 1.5, line: line)
         }
     }
-    private func ring(_ ring: Glance.Ring?, color: Color, inset: CGFloat) -> some View {
+    static func ring(_ ring: Glance.Ring?, color: Color, inset: CGFloat, line: CGFloat) -> some View {
         let value = Double(ring?.remaining ?? 0) / 100
         return ZStack {
             Circle().stroke(color.opacity(0.25), lineWidth: line)
@@ -202,6 +204,46 @@ struct GlanceFace: View {
     }
 }
 
+/// Activity-style nesting: Claude 5h outside, Claude weekly, then Codex weekly inside.
+struct NestedUsageRings: View {
+    let rings: [Glance.Ring]
+    var line: CGFloat = 4.5
+    static let colors = [Palette.move, Palette.exercise, Palette.stand]
+    var body: some View {
+        ZStack {
+            ForEach(Array(rings.prefix(3).enumerated()), id: \.offset) { index, ring in
+                UsageRings.ring(ring, color: Self.colors[index], inset: CGFloat(index) * (line + 1.5), line: line)
+            }
+        }
+    }
+}
+struct UsageFace: View {
+    let entry: GlanceEntry
+    @Environment(\.widgetFamily) private var family
+    private var rings: [Glance.Ring] { entry.glance?.rings ?? [entry.glance?.claude, entry.glance?.codex].compactMap { $0 } }
+    var body: some View {
+        switch family {
+        case .accessoryInline:
+            Text(rings.map { "\($0.name == "Claude" ? "C" : "X")\($0.window == "5h" ? "5h" : "w") \($0.remaining.map { "\($0)%" } ?? "–")" }.joined(separator: " · "))
+        case .accessoryCorner:
+            Text("\(rings.first?.remaining ?? 0)%").font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(Palette.move)
+                .widgetLabel { Gauge(value: Double(rings.first?.remaining ?? 0), in: 0...100) { Text("Claude") }.tint(Palette.move) }
+        default:
+            NestedUsageRings(rings: rings).padding(1).opacity(entry.stale ? 0.6 : 1)
+        }
+    }
+}
+struct UsageWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "usage", provider: GlanceTimeline()) { entry in
+            UsageFace(entry: entry).containerBackground(.clear, for: .widget).widgetURL(URL(string: "t3watch://usage"))
+        }
+        .configurationDisplayName("Usage")
+        .description("Claude 5h, Claude weekly and Codex weekly as nested rings. Opens the usage page.")
+        .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline])
+    }
+}
+
 struct GlanceWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "glance", provider: GlanceTimeline()) { entry in
@@ -217,6 +259,11 @@ extension Glance {
     static let sample = Glance(
         claude: Ring(name: "Claude", account: nil, window: "5h", remaining: 53, resetsAt: nil),
         codex: Ring(name: "Codex", account: "mejkyss", window: "Weekly", remaining: 80, resetsAt: nil),
+        rings: [
+            Ring(name: "Claude", account: nil, window: "5h", remaining: 82, resetsAt: nil),
+            Ring(name: "Claude", account: nil, window: "Weekly", remaining: 51, resetsAt: nil),
+            Ring(name: "Codex", account: "mejkyss", window: "Weekly", remaining: 40, resetsAt: nil),
+        ],
         attention: Bucket(count: 0, top: []),
         ready: Bucket(count: 2, top: [Chat(environmentId: "e", threadId: "t", title: "Two-Mac Sync for the Watch gateway and hub", project: "T3 Code", status: "ready", startedAt: nil)]),
         working: Bucket(count: 2, top: []),
