@@ -41,5 +41,5 @@ struct QuickChatWidget: Widget {
     var body: some WidgetConfiguration { shortcut(kind: "quick-chat", symbol: "mic.fill", title: "Quick chat", summary: "Dictate, then start a chat with your Quick chat defaults.", url: "t3watch://quick-chat") }
 }
 @main struct T3WatchWidgets: WidgetBundle {
-    var body: some Widget { OpenWidget(); NewChatWidget(); QuickChatWidget() }
+    var body: some Widget { GlanceWidget(); OpenWidget(); NewChatWidget(); QuickChatWidget() }
 }

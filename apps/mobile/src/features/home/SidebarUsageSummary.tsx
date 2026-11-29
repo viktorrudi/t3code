@@ -1,6 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { sidebarUsageReset, sidebarUsageRings } from "@t3tools/client-runtime/sidebar-usage";
+import {
+  lastUsedMemo,
+  providerInstancesLastUsed,
+  sidebarUsageReset,
+  sidebarUsageRings,
+} from "@t3tools/client-runtime/sidebar-usage";
+import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -10,7 +16,17 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { environmentPresentations } from "../../state/presentation";
+import { environmentThreadShells } from "../../state/threads";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+
+const memo = lastUsedMemo();
+const lastUsedAtom = Atom.make((get) =>
+  memo(
+    providerInstancesLastUsed(
+      get(environmentThreadShells.threadShellsAtom).map((thread) => thread.source),
+    ),
+  ),
+).pipe(Atom.withLabel("mobile:sidebar-usage-last-used"));
 
 export function SidebarUsageSummary() {
   const gt = useGT();
@@ -23,6 +39,7 @@ export function SidebarUsageSummary() {
   const groups = sidebarUsageRings(
     [...presentations.values()].flatMap((entry) => entry.serverConfig?.providers ?? []),
     m,
+    useAtomValue(lastUsedAtom),
   );
   if (!groups.personal.length && !groups.sensoneo.length) return null;
   return (
@@ -78,7 +95,7 @@ export function SidebarUsageSummary() {
                 <Pressable
                   key={track.instanceId}
                   accessibilityRole="button"
-                  accessibilityLabel={`${group === "personal" ? gt("Personal") : gt("Sensoneo")} · ${track.name}: ${details}${stale ? ` · ${gt("Stale")}` : ""}`}
+                  accessibilityLabel={`${group === "personal" ? gt("Personal") : gt("Sensoneo")} · ${track.name}${track.account ? ` · ${track.account}` : ""}: ${details}${stale ? ` · ${gt("Stale")}` : ""}`}
                   onPress={() => navigation.dispatch(StackActions.push("Usage", { tab: "limits" }))}
                   className="min-h-11 flex-row items-center gap-2 py-1"
                 >
@@ -121,6 +138,9 @@ export function SidebarUsageSummary() {
                         </Fragment>
                       );
                     })}
+                    {track.account ? (
+                      <Text className="text-[10px] text-foreground-muted">{track.account}</Text>
+                    ) : null}
                     {stale ? (
                       <Text className="text-[10px] text-warning-foreground">{gt("Stale")}</Text>
                     ) : null}

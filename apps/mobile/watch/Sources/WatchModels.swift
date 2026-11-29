@@ -13,8 +13,8 @@ struct ChatRow: Codable, Identifiable, Hashable {
     var symbol: String { ChatStatus.symbol(status) }
     var stateLabel: String {
         switch status {
-        case "approval": return "Needs approval on iPhone or Mac"
-        case "input": return "Needs input on iPhone or Mac"
+        case "approval": return "Needs approval"
+        case "input": return "Needs your answer"
         case "request": return "Needs your response"
         case "working": return phase.capitalized
         case "waiting": return "Waiting"
@@ -82,7 +82,24 @@ struct WatchMessage: Codable, Identifiable, Hashable {
 struct Freshness: Codable { let name, asOf: String; var live: Bool }
 struct Counts: Codable { let snoozed, settled: Int }
 struct Overview: Codable { var items: [ChatRow]; let nextCursor: String?; let projects: [WatchProject]; var models: [WatchModel]?; let counts: Counts; var environments: [Freshness] }
-struct Conversation: Codable { var row: ChatRow; var messages: [WatchMessage]; var nextCursor: String? }
+struct Conversation: Codable { var row: ChatRow; var messages: [WatchMessage]; var nextCursor: String?; var requests: [PendingRequest]? }
+/// An approval or question the agent is waiting on; answered from the chat view.
+struct PendingRequest: Codable, Identifiable, Hashable {
+    struct Option: Codable, Hashable { let decision, label: String; let warning: String? }
+    struct Choice: Codable, Hashable { let label, description, value: String }
+    struct Question: Codable, Hashable, Identifiable {
+        let id, header, question: String
+        let multiSelect, allowCustomAnswer, required: Bool
+        let initialAnswer: String?
+        let options: [Choice]
+    }
+    let kind, requestId, title: String
+    let detail: String?
+    let canAnswer, dismissible: Bool
+    let options: [Option]
+    let questions: [Question]
+    var id: String { requestId }
+}
 struct WatchSetup: Codable, Equatable {
     let url, token: String
     var pushToken: String? = nil
@@ -156,16 +173,32 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
 enum WatchKeychain {
     static let account = "watch-gateway"
+    /// Shared with the complication; absent in unsigned simulator builds.
+    static let sharedGroup: String? = (Bundle.main.object(forInfoDictionaryKey: "T3KeychainGroup") as? String).flatMap { $0.hasPrefix(".") || $0.hasPrefix("$") ? nil : $0 }
     static func load() -> WatchSetup? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(WatchSetup.self, from: data).validated()
+        guard let setup = try? JSONDecoder().decode(WatchSetup.self, from: data).validated() else { return nil }
+        share(data)
+        return setup
+    }
+    /// Copies the credential into the group the complication reads; older builds saved it privately.
+    private static func share(_ data: Data) {
+        guard let group = sharedGroup else { return }
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account, kSecAttrAccessGroup as String: group]
+        if SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(item as CFDictionary, nil)
+        }
     }
     static func save(_ setup: WatchSetup) throws {
         let value = try setup.validated()
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account]
         let data = try JSONEncoder().encode(value)
+        defer { share(data) }
         let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if update == errSecSuccess { return }
         guard update == errSecItemNotFound else { throw WatchFailure("Could not update Watch access securely.") }

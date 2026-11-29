@@ -75,6 +75,7 @@ const decodeWatchBoundary1 = Schema.decodeUnknownSync(OrchestrationV2ThreadLaunc
 
 export interface HubConnection {
   config: () => Promise<ServerConfig>;
+  refreshProviders: () => Promise<unknown>;
   request: (path: string, init?: RequestInit) => Promise<unknown>;
   dispatch: (command: unknown) => Promise<unknown>;
   launch: (input: unknown) => Promise<{ threadId: string }>;
@@ -212,6 +213,7 @@ export async function watchEnvironment(
         };
         onConnected?.({
           config: () => runPromise(client["server.getConfig"]({}), { signal }),
+          refreshProviders: () => runPromise(client["server.refreshProviders"]({}), { signal }),
           request: async (path, init = {}) => {
             const url = new URL(path, environment.origin);
             if (url.origin !== new URL(environment.origin).origin)

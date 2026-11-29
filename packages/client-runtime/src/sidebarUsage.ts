@@ -1,6 +1,11 @@
 import { msg, mFallback } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-import type { ServerProvider } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadShell,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { CURSOR_USAGE_WINDOWS, remainingPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 
@@ -42,17 +47,61 @@ function accountTrack(
       resetsAt: percent !== null ? window?.resetsAt : undefined,
     };
   });
+  // Several Codex accounts are separate instances, so the ring names the one it shows.
+  const account =
+    name === "Codex"
+      ? (provider.displayName ?? "").replace(/^\s*(codex|chatgpt)\b[\s\-·:]*/i, "").trim() || null
+      : null;
   return {
     instanceId: provider.instanceId,
     name,
+    account,
     windows,
     checkedAt: provider.usageLimits?.checkedAt,
   };
 }
 
+type UsedThread = Pick<
+  OrchestrationV2ThreadShell,
+  | "lineage"
+  | "delegatedFrom"
+  | "archivedAt"
+  | "modelSelection"
+  | "createdAt"
+  | "latestUserAuthoredMessageAt"
+>;
+/** When the user last sent a message to each provider instance, from chats they started. */
+export function providerInstancesLastUsed(threads: Iterable<UsedThread>) {
+  const used = new Map<string, number>();
+  for (const thread of threads) {
+    if (thread.archivedAt || thread.delegatedFrom || !isListedThreadLineage(thread.lineage))
+      continue;
+    const at = DateTime.toEpochMillis(thread.latestUserAuthoredMessageAt ?? thread.createdAt);
+    const instanceId = String(thread.modelSelection.instanceId);
+    if (at > (used.get(instanceId) ?? -Infinity)) used.set(instanceId, at);
+  }
+  return used;
+}
+
+/** Keeps the previous map while nothing changed, so ring views skip re-rendering. */
+export function lastUsedMemo() {
+  let previous = new Map<string, number>();
+  return (next: Map<string, number>) => {
+    if (
+      next.size === previous.size &&
+      [...next].every(([instanceId, at]) => previous.get(instanceId) === at)
+    )
+      return previous;
+    previous = next;
+    return next;
+  };
+}
+
+/** The Codex ring follows the account used last; without chat history it keeps the default instance. */
 export function sidebarUsageRings(
   providers: readonly ServerProvider[],
   m: MFunctionType = mFallback,
+  lastUsed: ReadonlyMap<string, number> = new Map(),
 ) {
   const enabled = providers
     .filter((provider) => provider.enabled && provider.auth.type !== "customEndpoint")
@@ -67,7 +116,11 @@ export function sidebarUsageRings(
         provider.usageLimits?.windows.some((window) => Number.isFinite(window.usedPercent));
       return Number(Boolean(usable(b))) - Number(Boolean(usable(a))) || checked(b) - checked(a);
     });
+  const recentCodex = enabled
+    .filter((provider) => provider.driver === "codex" && lastUsed.has(provider.instanceId))
+    .sort((a, b) => lastUsed.get(b.instanceId)! - lastUsed.get(a.instanceId)!)[0];
   const codex =
+    recentCodex ??
     enabled.find((provider) => provider.driver === "codex" && provider.instanceId === "codex") ??
     enabled.find((provider) => provider.driver === "codex");
   const personal = enabled.find(

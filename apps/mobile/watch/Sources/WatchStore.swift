@@ -3,6 +3,7 @@ import SwiftUI
 import WatchConnectivity
 import UserNotifications
 import WatchKit
+import WidgetKit
 
 @MainActor final class WatchStore: NSObject, ObservableObject {
     @Published var overview: Overview?
@@ -86,6 +87,7 @@ import WatchKit
             guard api.setup == requestedSetup, scope == requestedScope, shelf == requestedShelf else { return }
             if more { result.items = (overview?.items ?? []) + result.items }
             overview = result; error = nil; gatewayAvailable = true
+            reloadGlance()
             if let data = try? JSONEncoder().encode(result) { UserDefaults.standard.set(data, forKey: "watch.overview") }
         } catch {
             guard api.setup == requestedSetup, !error.isCancellation else { return }
@@ -114,9 +116,24 @@ import WatchKit
             await refresh()
         } catch { self.error = error.localizedDescription }
     }
-    /// Complications open `t3watch://new-chat` (the project list) and `t3watch://quick-chat` (dictation).
+    private var glanceReloadedAt = Date.distantPast
+    /// Asks the wide complication to fetch again; WidgetKit also refreshes it on its own schedule.
+    func reloadGlance(force: Bool = false) {
+        guard force || Date().timeIntervalSince(glanceReloadedAt) > 60 else { return }
+        glanceReloadedAt = Date()
+        WidgetCenter.shared.reloadTimelines(ofKind: "glance")
+    }
+    /// Complications open `t3watch://new-chat` (the project list), `t3watch://quick-chat` (dictation),
+    /// `t3watch://chats` and `t3watch://chat?environmentId=…&threadId=…&title=…`.
     func open(_ url: URL) {
         guard paired, url.scheme == "t3watch" else { return }
+        if url.host == "chats" { path = []; showNewChat = false; showQuickChat = false }
+        if url.host == "chat", let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+           let environmentId = items.first(where: { $0.name == "environmentId" })?.value,
+           let threadId = items.first(where: { $0.name == "threadId" })?.value {
+            showNewChat = false; showQuickChat = false
+            path = [ChatRoute(environmentId: environmentId, threadId: threadId, title: items.first(where: { $0.name == "title" })?.value ?? "Opening chat")]
+        }
         if url.host == "new-chat" { path = []; showQuickChat = false; newChatPicksProject = true; showNewChat = true }
         if url.host == "quick-chat" { path = []; showNewChat = false; showQuickChat = true }
     }
@@ -194,6 +211,7 @@ extension WatchStore: UNUserNotificationCenterDelegate {
         let incoming = notificationRoute(notification.request.content.userInfo)
         return await MainActor.run {
             guard self.paired else { return [] }
+            self.reloadGlance(force: true)
             if let route = self.path.last, let incoming, incoming.threadId == route.threadId, incoming.environmentId == route.environmentId { return [] }
             return [.banner, .sound]
         }

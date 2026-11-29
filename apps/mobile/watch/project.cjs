@@ -29,6 +29,8 @@ function settings({ bundleId, version, buildNumber, teamId }) {
     CODE_SIGN_STYLE: "Automatic",
     ...(teamId ? { DEVELOPMENT_TEAM: teamId } : {}),
     CODE_SIGN_ENTITLEMENTS: '"$(SRCROOT)/T3Watch/Watch.entitlements"',
+    // The complication reads the Watch credential from this shared keychain group.
+    T3_KEYCHAIN_GROUP: bundleId + ".watchkitapp.shared",
     LD_RUNPATH_SEARCH_PATHS: '"$(inherited) @executable_path/Frameworks"',
     ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon",
     SKIP_INSTALL: "YES",
@@ -50,6 +52,8 @@ function widgetSettings({ bundleId, version, buildNumber, teamId }) {
     CURRENT_PROJECT_VERSION: buildNumber,
     APPLICATION_EXTENSION_API_ONLY: "YES",
     CODE_SIGN_STYLE: "Automatic",
+    CODE_SIGN_ENTITLEMENTS: '"$(SRCROOT)/T3WatchWidgets/Widgets.entitlements"',
+    T3_KEYCHAIN_GROUP: bundleId + ".watchkitapp.shared",
     ...(teamId ? { DEVELOPMENT_TEAM: teamId } : {}),
     LD_RUNPATH_SEARCH_PATHS:
       '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
@@ -126,7 +130,10 @@ function addWidgets(project, options, watch) {
   project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
   const group = project.addPbxGroup([], "T3WatchWidgets", "T3WatchWidgets");
   project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
-  project.addSourceFile("T3WatchWidgets.swift", { target: target.uuid }, group.uuid);
+  for (const file of fs
+    .readdirSync(path.join(__dirname, "Widgets"))
+    .filter((f) => f.endsWith(".swift")))
+    project.addSourceFile(file, { target: target.uuid }, group.uuid);
   configure(project, target, widgetSettings(options));
   const phase = project.addBuildPhase(
     [],

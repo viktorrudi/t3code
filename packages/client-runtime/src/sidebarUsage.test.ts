@@ -99,6 +99,27 @@ describe("sidebarUsageRings", () => {
     ]);
   });
 
+  it("shows the Codex account used last and names it", () => {
+    const providers = [
+      provider("codex", "codex", { displayName: "Codex vrudi91" }),
+      provider("codex_2", "codex", { displayName: "ChatGPT - mejkyss" }),
+      provider("claudeAgent", "claudeAgent", { displayName: "Claude Personal" }),
+    ];
+    expect(sidebarUsageRings(providers).personal.map((t) => [t.instanceId, t.account])).toEqual([
+      ["codex", "vrudi91"],
+      ["claudeAgent", null],
+    ]);
+    const used = new Map([
+      ["codex", 1],
+      ["codex_2", 2],
+      ["claudeAgent", 3],
+    ]);
+    expect(sidebarUsageRings(providers, undefined, used).personal[0]).toMatchObject({
+      instanceId: "codex_2",
+      account: "mejkyss",
+    });
+  });
+
   it.each([
     { auth: { status: "unauthenticated" as const } },
     { usageLimits: undefined },

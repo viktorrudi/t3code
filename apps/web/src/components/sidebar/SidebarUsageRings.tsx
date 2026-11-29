@@ -3,16 +3,31 @@ import { useGT, useMessages } from "gt-react";
 import { Fragment } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { primaryServerProvidersAtom } from "../../state/server";
+import { environmentThreadShells } from "../../state/threads";
 import { cn } from "../../lib/utils";
 import { ClaudeAI, CursorIcon, OpenAI } from "../Icons";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { SidebarMenuItem } from "../ui/sidebar";
 import {
+  lastUsedMemo,
+  providerInstancesLastUsed,
   sidebarUsageReset,
   sidebarUsageRings,
   type SidebarUsageTrack,
 } from "@t3tools/client-runtime/sidebar-usage";
+import { Atom } from "effect/reactivity";
+
+const memo = lastUsedMemo();
+const lastUsedAtom = Atom.make((get) => {
+  const environmentId = get(primaryEnvironmentIdAtom);
+  return memo(
+    providerInstancesLastUsed(
+      environmentId ? get(environmentThreadShells.environmentThreadsAtom(environmentId)) : [],
+    ),
+  );
+}).pipe(Atom.withLabel("web-sidebar-usage-last-used"));
 
 const SENSONEO_GREEN = "#3fa535";
 
@@ -30,7 +45,7 @@ function UsageIndicator({
   const gt = useGT();
   const m = useMessages();
   const Icon = track.name === "Codex" ? OpenAI : track.name === "Claude" ? ClaudeAI : CursorIcon;
-  const title = `${group} · ${track.name}`;
+  const title = `${group} · ${track.name}${track.account ? ` · ${track.account}` : ""}`;
   const windows = track.windows.map((window) => ({
     ...window,
     reset: sidebarUsageReset(window.resetsAt, now, m),
@@ -92,6 +107,11 @@ function UsageIndicator({
             </Fragment>
           ))}
         </span>
+        {track.account ? (
+          <span className="truncate text-3xs leading-4 text-sidebar-muted-foreground">
+            {track.account}
+          </span>
+        ) : null}
       </span>
     </button>
   );
@@ -103,7 +123,7 @@ export function SidebarUsageRings({ onClick }: { readonly onClick: () => void })
   const providers = useAtomValue(primaryServerProvidersAtom);
   const minute = useNowMinute();
   const now = Date.parse(`${minute}Z`);
-  const groups = sidebarUsageRings(providers, m);
+  const groups = sidebarUsageRings(providers, m, useAtomValue(lastUsedAtom));
   if (groups.personal.length === 0 && groups.sensoneo.length === 0) return null;
   return (
     <SidebarMenuItem className="min-w-0 basis-full group-data-[collapsible=icon]:hidden">

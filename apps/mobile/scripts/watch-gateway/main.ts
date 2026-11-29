@@ -29,6 +29,9 @@ import { lastUsed, launchModel, replyModel, watchModels } from "./models.ts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import { nestChildren, projectRows, revision } from "./projection.ts";
+import { glance } from "./glance.ts";
+import { pendingRequests, responseCommand } from "./requests.ts";
+import { providerInstancesLastUsed } from "@t3tools/client-runtime/sidebar-usage";
 import {
   allowsProject,
   authorize,
@@ -136,6 +139,12 @@ const bodySchema = Schema.Struct({
   expectedLatestRunId: Schema.optional(Schema.String),
   restoreUnsettledAt: Schema.optional(Schema.NullOr(Schema.String)),
   model: Schema.optional(Schema.Struct({ instanceId: Schema.String, model: Schema.String })),
+  requestId: Schema.optional(Schema.String),
+  decision: Schema.optional(Schema.String),
+  answers: Schema.optional(
+    Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+  ),
+  dismiss: Schema.optional(Schema.Boolean),
 });
 const decodeBody = Schema.decodeUnknownSync(bodySchema);
 const decodeUndoReceipt = Schema.decodeUnknownSync(
@@ -174,7 +183,7 @@ function messages(items: readonly OrchestrationV2ProjectedTurnItem[]) {
         {
           id: item.id,
           position,
-          role: "Needs approval on iPhone or Mac",
+          role: "Needs approval",
           text: [item.prompt, item.reason].filter(Boolean).join("\n") || item.requestKind,
         },
       ];
@@ -434,6 +443,18 @@ async function main() {
           grant,
         ),
       );
+      if (req.method === "GET" && url.pathname === "/watch/v1/glance") {
+        const allowed = environments.filter((e) => grant.projects[e.config.environmentId]);
+        return {
+          ...glance(
+            nestChildren(rows),
+            allowed.flatMap((e) => e.server?.providers ?? []),
+            providerInstancesLastUsed(allowed.flatMap((e) => [...e.threads.values()])),
+          ),
+          live: allowed.some((e) => !!e.connection),
+          asOf: new Date().toISOString(),
+        };
+      }
       if (req.method === "GET" && url.pathname === "/watch/v1/overview") {
         const scope = url.searchParams.get("scope");
         const scoped = nestChildren(rows).filter(
@@ -504,9 +525,10 @@ async function main() {
             .map((e) => ({ name: e.config.name, live: !!e.connection, asOf: e.asOf })),
         };
       }
-      const match = /^\/watch\/v1\/threads\/([^/]+)\/([^/]+)(?:\/(messages|shelf|voice))?$/.exec(
-        url.pathname,
-      );
+      const match =
+        /^\/watch\/v1\/threads\/([^/]+)\/([^/]+)(?:\/(messages|shelf|voice|respond))?$/.exec(
+          url.pathname,
+        );
       const newChat = url.pathname === "/watch/v1/threads";
       const newVoice = url.pathname === "/watch/v1/voice/transcriptions";
       let raw = Buffer.alloc(0);
@@ -565,10 +587,22 @@ async function main() {
             `/api/orchestration/threads/${encodeURIComponent(thread.id)}/bounded`,
           ),
         );
+        // Opening a chat on the Watch reads it, so it stops counting as ready on every surface.
+        if (grant.operate)
+          void connection
+            .dispatch({
+              type: "thread.visit",
+              commandId: `watch-visit-${NodeCrypto.randomUUID()}`,
+              threadId: thread.id,
+              visitedAt: new Date().toISOString(),
+              opened: true,
+            })
+            .catch(() => {});
         return {
           row,
           messages: messages(value.projection.visibleTurnItems),
           nextCursor: value.historyCursor,
+          requests: pendingRequests(value.projection),
         };
       }
       if (req.method !== "POST") throw new WatchError(404, "Unknown Watch operation.");
@@ -739,6 +773,24 @@ async function main() {
           return { environmentId: e.config.environmentId, threadId: result.threadId };
         }
         if (!thread) throw new WatchError(404, "Chat missing.");
+        if (match?.[3] === "respond") {
+          const value = decodeWatchBoundary5(
+            await connection.request(
+              `/api/orchestration/threads/${encodeURIComponent(thread.id)}/bounded`,
+            ),
+          );
+          const command = responseCommand(
+            pendingRequests(value.projection).find((r) => r.requestId === body.requestId),
+            body,
+          );
+          await connection.dispatch({
+            ...command,
+            commandId,
+            threadId,
+            requestId: body.requestId,
+          });
+          return { environmentId: e.config.environmentId, threadId };
+        }
         if (match?.[3] === "messages") {
           if (!body.text?.trim()) throw new WatchError(400, "Draft is empty.");
           const picked = body.model
@@ -750,10 +802,7 @@ async function main() {
             throw new WatchError(409, "That model is no longer available. Choose another.");
           const modelSelection = replyModel(thread.modelSelection, picked);
           if (thread.pendingRuntimeRequest)
-            throw new WatchError(
-              409,
-              "Resolve the pending question or approval on iPhone or Mac first.",
-            );
+            throw new WatchError(409, "Answer the pending question or approval first.");
           await connection.dispatch({
             type: "message.dispatch",
             commandId,
@@ -909,6 +958,21 @@ async function main() {
   console.log(
     `Watch gateway listening on loopback port ${config.port}. HTTPS exposure is a separate deployment step.`,
   );
+  // Usage rings stay as fresh as the iPhone widget's: ask each Mac to re-probe limits every 5 minutes.
+  const usageTimer = setInterval(() => {
+    for (const e of environments) {
+      const connection = e.connection;
+      if (!connection) continue;
+      void connection
+        .refreshProviders()
+        .catch(() => {})
+        .then(() => connection.config())
+        .then((config) => {
+          e.server = config;
+        })
+        .catch(() => {});
+    }
+  }, 5 * 60_000);
   const pushTimer = setInterval(() => {
     void push.deliver().catch(() => {
       console.error("Watch notification delivery failed; retained for retry.");
@@ -916,6 +980,7 @@ async function main() {
   }, 2000);
   await Promise.all(watchers);
   clearInterval(pushTimer);
+  clearInterval(usageTimer);
   await push.drain();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await serial;

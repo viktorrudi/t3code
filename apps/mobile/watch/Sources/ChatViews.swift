@@ -180,7 +180,13 @@ struct ConversationView: View {
                             Label("\(parent.kind == "delegated" ? "Delegated by" : parent.kind == "side chat" ? "Side chat of" : "Subagent of") \(c.row.parentTitle ?? "parent chat")", systemImage: "arrow.turn.left.up").font(.footnote)
                         }
                     }
-                    if ["approval", "input", "request", "failed", "limited"].contains(c.row.status) { Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status) }.padding(8).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10)) }
+                    if let requests = c.requests, !requests.isEmpty {
+                        ForEach(requests) { request in
+                            PendingRequestCard(request: request, route: route, canWrite: c.row.canWrite) { await load() }.id(request.requestId)
+                        }
+                    } else if ["approval", "input"].contains(c.row.status), c.row.children?.contains(where: { ChatStatus.needsYou($0.status) }) == true {
+                        Label("A subagent is waiting on you. Open it below.", systemImage: "arrow.down.circle").font(.footnote).padding(8).background(WatchPalette.move.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                    } else if ["approval", "input", "request", "failed", "limited"].contains(c.row.status) { Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status) }.padding(8).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10)) }
                     if c.nextCursor != nil { Button("Earlier messages") { Task { await load(earlier: true) } }.disabled(busy) }
                     ForEach(c.messages) { message in
                         VStack(alignment: .leading, spacing: 5) {

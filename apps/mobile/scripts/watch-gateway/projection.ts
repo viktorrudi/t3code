@@ -78,10 +78,30 @@ export function projectRows(
         canWrite: grant.operate && live,
         canSnooze: grant.operate && live && canSnooze(t, { now }),
         priority: priority[status],
+        unread: status === "ready" && hasUnseenCompletion(t),
+        startedAt:
+          status === "working"
+            ? (t.runtime?.activityStartedAt ?? t.latestRun?.startedAt ?? null)
+            : null,
         parent: parent || null,
       };
     })
     .sort((a, b) => a.priority - b.priority);
+}
+// The desktop sidebar's unread dot: a finished run the user has not opened since. Chats started on
+// the Watch have never been opened, so a recent finish counts there too.
+export function hasUnseenCompletion(
+  t: {
+    latestRun: { status: string; completedAt: string | null } | null;
+    lastVisitedAt?: string | null;
+  },
+  now = Date.now(),
+) {
+  const run = t.latestRun;
+  if (!run?.completedAt || run.status === "interrupted" || run.status === "cancelled") return false;
+  if (!t.lastVisitedAt) return now - Date.parse(run.completedAt) < 86_400_000;
+  const visited = Date.parse(t.lastVisitedAt);
+  return Number.isNaN(visited) || Date.parse(run.completedAt) > visited;
 }
 export function revision(value: unknown) {
   return credentialHash(JSON.stringify(value)).slice(0, 24);
