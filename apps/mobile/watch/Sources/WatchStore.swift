@@ -121,13 +121,15 @@ import WidgetKit
     }
     private var complicationPushesRegistered = false
     /// The complication hands over its push token itself; this covers a token issued before pairing.
+    /// The complications' push token, offered until the gateway takes it; WidgetKit may not have
+    /// one yet on the first refresh after an update.
     private func registerComplicationPushes() {
         guard !complicationPushesRegistered, #available(watchOS 26.0, *) else { return }
-        complicationPushesRegistered = true
         Task {
             guard let info = await WidgetCenter.shared.currentPushInfo else { return }
             let body = try JSONSerialization.data(withJSONObject: ["token": info.token.map { String(format: "%02x", $0) }.joined()])
-            let _: PushRegistration? = try? await api.request("/watch/v1/widget-push", method: "POST", body: body)
+            let result: PushRegistration? = try? await api.request("/watch/v1/widget-push", method: "POST", body: body)
+            if result?.registered == true { complicationPushesRegistered = true }
         }
     }
     private var glanceReloadedAt = Date.distantPast

@@ -122,6 +122,7 @@ export async function watchPush(
           widgets[grant.id] = deviceToken;
           shown.delete(grant.id);
           await writePrivateJson(widgetFile, widgets);
+          console.log(`${new Date().toISOString()} Complication pushes registered for a Watch.`);
         }
         return { registered: true };
       }),
@@ -140,9 +141,19 @@ export async function watchPush(
           const revision = revisionOf(grant);
           const last = shown.get(id);
           if (last?.revision === revision || (last && Date.now() - last.at < 60_000)) continue;
-          const result = await sendWidget(deviceToken).catch(() => ({ status: 503 }));
+          const result = await sendWidget(deviceToken).catch(() => ({
+            status: 503,
+            reason: "TransportUnavailable",
+          }));
           if (result.status === 200) shown.set(id, { revision, at: Date.now() });
-          else if (result.status === 400 || result.status === 410) {
+          else {
+            console.error(
+              `${new Date().toISOString()} Complication push refused: ${result.status} ${result.reason ?? ""}`,
+            );
+            // Retry on the next change instead of every tick.
+            shown.set(id, { revision, at: Date.now() });
+          }
+          if (result.status === 400 || result.status === 410) {
             delete widgets[id];
             await writePrivateJson(widgetFile, widgets);
           }

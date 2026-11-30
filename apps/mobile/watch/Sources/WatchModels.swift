@@ -116,7 +116,10 @@ extension [WatchMessage] {
 struct UsageReport: Codable {
     struct Window: Codable, Hashable { let label: String; let remaining: Int; let pace: Int?; let resetsAt: String? }
     struct Account: Codable, Identifiable, Hashable { let key, driver, name, account, color, checkedAt: String; let windows: [Window]; var id: String { key } }
+    /// The complication's rings, outside in.
+    struct Ring: Codable, Hashable { let name: String; let account, window: String?; let remaining: Int? }
     let accounts: [Account]
+    var rings: [Ring]?
     let live: Bool
     let asOf: String
 }

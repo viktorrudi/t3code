@@ -12,6 +12,9 @@ struct UsageView: View {
             if report == nil && failure == nil { ProgressView() }
             if let report {
                 if report.accounts.isEmpty { Text("No provider reports usage limits.").foregroundStyle(.secondary) }
+                if let rings = report.rings, !rings.isEmpty {
+                    Section("Rings, outside in") { ForEach(Array(rings.enumerated()), id: \.offset) { _, ring in RingLegend(ring: ring, color: Color(hex: report.accounts.first { $0.name == ring.name }?.color ?? "#8b8b8b")) } }
+                }
                 ForEach(report.accounts) { account in
                     Section { ForEach(account.windows, id: \.label) { UsageBar(window: $0, color: Color(hex: account.color)) } } header: {
                         HStack(spacing: 6) {
@@ -44,6 +47,21 @@ struct UsageView: View {
     }
 }
 
+/// One complication ring: its provider color, which window, and what is left.
+struct RingLegend: View {
+    let ring: UsageReport.Ring
+    let color: Color
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().stroke(color, lineWidth: 3).frame(width: 12, height: 12)
+            // The Claude ring is always the personal account.
+            Text([ring.name, ring.account ?? (ring.name == "Claude" ? "Personal" : nil), ring.window == "Weekly" ? "week" : ring.window].compactMap { $0 }.joined(separator: " · ")).font(.footnote).lineLimit(1)
+            Spacer(minLength: 2)
+            Text(ring.remaining.map { "\($0)%" } ?? "–").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(color)
+        }
+    }
+}
+
 /// "Weekly · 51% left", a bar with the even-pace tick, and when it resets.
 struct UsageBar: View {
     let window: UsageReport.Window
@@ -53,12 +71,12 @@ struct UsageBar: View {
             HStack {
                 Text(window.label).font(.footnote)
                 Spacer()
-                Text("\(window.remaining)%").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(fill)
+                Text("\(window.remaining)%").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(warning ?? color)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.gray.opacity(0.3))
-                    Capsule().fill(fill).frame(width: max(window.remaining > 0 ? 4 : 0, geo.size.width * CGFloat(window.remaining) / 100))
+                    Capsule().fill(color).frame(width: max(window.remaining > 0 ? 4 : 0, geo.size.width * CGFloat(window.remaining) / 100))
                     if let pace = window.pace {
                         Rectangle().fill(.white).frame(width: 2, height: 10).offset(x: min(max(geo.size.width * CGFloat(pace) / 100 - 1, 0), geo.size.width - 2))
                     }
@@ -72,8 +90,8 @@ struct UsageBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(window.label), \(window.remaining) percent left")
     }
-    /// As on the iPhone: the provider's color, amber at 30% or less, red at 10% or less.
-    private var fill: Color { window.remaining <= 10 ? .red : window.remaining <= 30 ? .orange : color }
+    /// The bar keeps the provider's color so it matches the complication rings; low limits tint the number.
+    private var warning: Color? { window.remaining <= 10 ? .red : window.remaining <= 30 ? .yellow : nil }
 }
 
 extension Color {

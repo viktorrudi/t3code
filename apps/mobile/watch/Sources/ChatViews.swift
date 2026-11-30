@@ -186,7 +186,10 @@ struct ConversationView: View {
     @State private var replyModelId: String?
     @State private var position: String?
     @State private var landed: String?
+    /// Where the chat opens: a question waiting on you, else the latest answer.
+    private var landing: String? { conversation.flatMap { $0.requests?.first?.requestId ?? $0.messages.landing } }
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Color.clear.frame(height: 0).id("top")
@@ -199,6 +202,12 @@ struct ConversationView: View {
                             Label("\(parent.kind == "delegated" ? "Delegated by" : parent.kind == "side chat" ? "Side chat of" : "Subagent of") \(c.row.parentTitle ?? "parent chat")", systemImage: "arrow.turn.left.up").font(.footnote)
                         }
                     }
+                    if c.nextCursor != nil { Button("Earlier messages") { Task { await load(earlier: true) } }.disabled(busy) }
+                    ForEach(Array(c.messages.enumerated()), id: \.element.id) { index, message in
+                        MessageRow(route: route, message: message, continues: index > 0 && c.messages[index - 1].role == message.role).equatable()
+                    }
+                    if c.messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
+                    // Below the latest answer, where the chat opens, so a question is never above the fold.
                     if let requests = c.requests, !requests.isEmpty {
                         ForEach(requests) { request in
                             PendingRequestCard(request: request, route: request.route(in: route), canWrite: c.row.canWrite) { await load() }.id(request.requestId)
@@ -207,11 +216,6 @@ struct ConversationView: View {
                         Button { details = true } label: { Label("A subagent is waiting on you", systemImage: "ellipsis.circle").font(.footnote) }
                             .tint(WatchPalette.move)
                     } else if ["approval", "input", "request", "failed", "limited"].contains(c.row.status) { Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status) }.padding(8).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10)) }
-                    if c.nextCursor != nil { Button("Earlier messages") { Task { await load(earlier: true) } }.disabled(busy) }
-                    ForEach(Array(c.messages.enumerated()), id: \.element.id) { index, message in
-                        MessageRow(route: route, message: message, continues: index > 0 && c.messages[index - 1].role == message.role).equatable()
-                    }
-                    if c.messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
                     Label { Text(c.row.stateLabel) } icon: { StatusIcon(status: c.row.status, live: c.row.live) }.font(.footnote).foregroundStyle(.secondary)
                     if let children = c.row.children?.filter({ $0.shelf != "settled" }), !children.isEmpty {
                         Button { details = true } label: { Label("\(children.count) side \(children.count == 1 ? "chat" : "chats") in ⋯", systemImage: "arrow.turn.down.right").font(.footnote).foregroundStyle(.secondary) }
@@ -225,10 +229,16 @@ struct ConversationView: View {
             .scrollTargetLayout()
         }
         .scrollPosition(id: $position, anchor: .top)
-        .onChange(of: conversation?.messages.landing, initial: true) { previous, landing in
+        .onChange(of: landing, initial: true) { previous, landing in
             // Open on the latest answer, and follow new ones while you are reading the latest.
             guard let landing, previous == nil || position == previous || position == "bottom" || position == nil else { return }
             position = landing; landed = landing
+            // The position alone is lost when it is set before the new rows are laid out.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                if position == landing || position == nil { proxy.scrollTo(landing, anchor: .top); position = landing }
+            }
+        }
         }
         .navigationTitle(conversation?.row.title ?? route.title)
         .toolbar {
@@ -251,8 +261,9 @@ struct ConversationView: View {
     /// tool calls. Up first returns to the start of the answer being read; down ends at the bottom.
     private func jump(_ step: Int) {
         let messages = conversation?.messages ?? []
-        let all = ["top"] + messages.map(\.id) + ["bottom"]
-        let stops = ["top"] + messages.anchors + ["bottom"]
+        let requests = conversation?.requests?.map(\.requestId) ?? []
+        let all = ["top"] + messages.map(\.id) + requests + ["bottom"]
+        let stops = ["top"] + messages.anchors + requests + ["bottom"]
         let current = all.firstIndex(of: position ?? "") ?? (step > 0 ? 0 : all.count - 1)
         let order = stops.compactMap { all.firstIndex(of: $0) }
         let target: Int

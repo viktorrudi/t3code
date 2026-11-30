@@ -8,7 +8,7 @@ struct Glance: Codable {
     struct Chat: Codable { let environmentId, threadId, title, project, status: String; let startedAt: String? }
     struct Bucket: Codable { let count: Int; let top: [Chat] }
     let claude, codex: Ring?
-    /// Claude 5h, Claude weekly and Codex weekly, for the nested usage complication.
+    /// Codex weekly, Claude 5h and Claude weekly, outside in, for the nested usage complication.
     let rings: [Ring]?
     let attention, ready, working: Bucket
     let live: Bool
@@ -16,6 +16,9 @@ struct Glance: Codable {
 }
 
 private enum Palette {
+    /// The usage page's bar colors: Codex white, Claude orange.
+    static let codex = Color(red: 230 / 255, green: 230 / 255, blue: 230 / 255)
+    static let claude = Color(red: 217 / 255, green: 119 / 255, blue: 87 / 255)
     static let move = Color(red: 250 / 255, green: 17 / 255, blue: 79 / 255)
     static let exercise = Color(red: 166 / 255, green: 255 / 255, blue: 0)
     static let stand = Color(red: 30 / 255, green: 234 / 255, blue: 239 / 255)
@@ -41,6 +44,7 @@ struct GlanceTimeline: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<GlanceEntry>) -> Void) {
         Task {
+            if #available(watchOS 26.0, *) { await GlancePushHandler.registerIfNeeded() }
             var entry = GlanceEntry(date: .now, glance: cached(), stale: true)
             if let fresh = await fetch() {
                 entry = GlanceEntry(date: .now, glance: fresh, stale: !fresh.live)
@@ -75,14 +79,14 @@ struct GlanceTimeline: TimelineProvider {
     }
 }
 
-/// Claude outside, Codex inside; a full ring means the whole window is left.
+/// Codex outside, Claude inside; a full ring means the whole window is left.
 struct UsageRings: View {
     let claude, codex: Glance.Ring?
     var line: CGFloat = 6
     var body: some View {
         ZStack {
-            Self.ring(claude, color: Palette.move, inset: 0, line: line)
-            Self.ring(codex, color: Palette.stand, inset: line + 1.5, line: line)
+            Self.ring(codex, color: Palette.codex, inset: 0, line: line)
+            Self.ring(claude, color: Palette.claude, inset: line + 1.5, line: line)
         }
     }
     static func ring(_ ring: Glance.Ring?, color: Color, inset: CGFloat, line: CGFloat) -> some View {
@@ -141,8 +145,8 @@ struct GlanceRectangular: View {
                         .lineLimit(h.shown == "quiet" ? 1 : 2).minimumScaleFactor(0.85)
                     Group {
                         if h.shown == "quiet" {
-                            usageLine(g.claude, color: Palette.move)
-                            usageLine(g.codex, color: Palette.stand)
+                            usageLine(g.codex, color: Palette.codex)
+                            usageLine(g.claude, color: Palette.claude)
                         } else if let start = h.timerFrom {
                             HStack(spacing: 3) { Text(start, style: .timer).monospacedDigit().foregroundStyle(Palette.stand).frame(maxWidth: 44, alignment: .leading); Text(h.detail).lineLimit(1) }
                         } else { Text(h.detail).lineLimit(1) }
@@ -167,8 +171,8 @@ struct GlanceRectangular: View {
     }
     @ViewBuilder private func footer(_ g: Glance, shown: String) -> some View {
         HStack(spacing: 6) {
-            Text(percent(g.claude)).foregroundStyle(Palette.move)
-            Text(percent(g.codex)).foregroundStyle(Palette.stand)
+            Text(percent(g.codex)).foregroundStyle(Palette.codex)
+            Text(percent(g.claude)).foregroundStyle(Palette.claude)
             if shown != "attention" && g.attention.count > 0 { Label("\(g.attention.count)", systemImage: "hand.raised.fill").foregroundStyle(Palette.move) }
             if shown != "working" && g.working.count > 0 { Label("\(g.working.count)", systemImage: "gearshape.fill").foregroundStyle(Palette.stand) }
             if shown != "ready" && g.ready.count > 0 { Label("\(g.ready.count)", systemImage: "checkmark.circle.fill").foregroundStyle(Palette.exercise) }
@@ -191,7 +195,7 @@ struct GlanceFace: View {
         case .accessoryInline:
             if let g = entry.glance {
                 let h = headline(g)
-                Label(h.shown == "quiet" ? "Claude \(g.claude?.remaining ?? 0)% · Codex \(g.codex?.remaining ?? 0)%" : h.title, systemImage: h.symbol).widgetURL(URL(string: h.url))
+                Label(h.shown == "quiet" ? "Codex \(g.codex?.remaining ?? 0)% · Claude \(g.claude?.remaining ?? 0)%" : h.title, systemImage: h.symbol).widgetURL(URL(string: h.url))
             } else { Label("T3 Code", systemImage: "bubble.left.and.bubble.right.fill") }
         default:
             ZStack {
@@ -206,15 +210,14 @@ struct GlanceFace: View {
     }
 }
 
-/// Activity-style nesting: Claude 5h outside, Claude weekly, then Codex weekly inside.
+/// Activity-style nesting, colored as the usage page's bars: Codex white, Claude orange.
 struct NestedUsageRings: View {
     let rings: [Glance.Ring]
     var line: CGFloat = 4.5
-    static let colors = [Palette.move, Palette.exercise, Palette.stand]
     var body: some View {
         ZStack {
             ForEach(Array(rings.prefix(3).enumerated()), id: \.offset) { index, ring in
-                UsageRings.ring(ring, color: Self.colors[index], inset: CGFloat(index) * (line + 1.5), line: line)
+                UsageRings.ring(ring, color: ring.name == "Claude" ? Palette.claude : Palette.codex, inset: CGFloat(index) * (line + 1.5), line: line)
             }
         }
     }
@@ -222,14 +225,15 @@ struct NestedUsageRings: View {
 struct UsageFace: View {
     let entry: GlanceEntry
     @Environment(\.widgetFamily) private var family
-    private var rings: [Glance.Ring] { entry.glance?.rings ?? [entry.glance?.claude, entry.glance?.codex].compactMap { $0 } }
+    private var rings: [Glance.Ring] { entry.glance?.rings ?? [entry.glance?.codex, entry.glance?.claude].compactMap { $0 } }
     var body: some View {
         switch family {
         case .accessoryInline:
             Text(rings.map { "\($0.name == "Claude" ? "C" : "X")\($0.window == "5h" ? "5h" : "w") \($0.remaining.map { "\($0)%" } ?? "–")" }.joined(separator: " · "))
         case .accessoryCorner:
-            Text("\(rings.first?.remaining ?? 0)%").font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(Palette.move)
-                .widgetLabel { Gauge(value: Double(rings.first?.remaining ?? 0), in: 0...100) { Text("Claude") }.tint(Palette.move) }
+            let color = rings.first?.name == "Claude" ? Palette.claude : Palette.codex
+            Text("\(rings.first?.remaining ?? 0)%").font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(color)
+                .widgetLabel { Gauge(value: Double(rings.first?.remaining ?? 0), in: 0...100) { Text(rings.first?.name ?? "Usage") }.tint(color) }
         default:
             NestedUsageRings(rings: rings).padding(1).opacity(entry.stale ? 0.6 : 1)
         }
@@ -238,8 +242,17 @@ struct UsageFace: View {
 /// Hands the complications' push token to the gateway, which pushes a reload when they change.
 @available(watchOS 26.0, *)
 struct GlancePushHandler: WidgetPushHandler {
+    private static let sentKey = "glance.pushToken"
     func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
         Task { await Self.register(pushInfo.token) }
+    }
+    /// The token can arrive before the gateway is reachable, so each reload offers it again until
+    /// the gateway confirms it, and then every few hours in case the gateway lost it.
+    static func registerIfNeeded() async {
+        guard let token = await WidgetCenter.shared.currentPushInfo?.token else { return }
+        let sent = UserDefaults.standard.dictionary(forKey: sentKey)
+        if sent?["token"] as? String == hex(token), let at = sent?["at"] as? Date, Date().timeIntervalSince(at) < 6 * 3600 { return }
+        await register(token)
     }
     static func register(_ token: Data) async {
         guard let setup = GlanceTimeline.setup(), let url = URL(string: setup.url + "/watch/v1/widget-push") else { return }
@@ -247,9 +260,12 @@ struct GlancePushHandler: WidgetPushHandler {
         request.httpMethod = "POST"
         request.setValue("Bearer \(setup.token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token.map { String(format: "%02x", $0) }.joined()])
-        _ = try? await URLSession.shared.data(for: request)
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": hex(token)])
+        guard let (data, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+              (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["registered"] as? Bool == true else { return }
+        UserDefaults.standard.set(["token": hex(token), "at": Date()], forKey: sentKey)
     }
+    private static func hex(_ token: Data) -> String { token.map { String(format: "%02x", $0) }.joined() }
 }
 @available(watchOS 26.0, *)
 struct PushedUsageWidget: Widget { var body: some WidgetConfiguration { usageConfiguration().pushHandler(GlancePushHandler.self) } }
@@ -261,7 +277,7 @@ func usageConfiguration() -> some WidgetConfiguration {
             UsageFace(entry: entry).containerBackground(.clear, for: .widget).widgetURL(URL(string: "t3watch://usage"))
         }
         .configurationDisplayName("Usage")
-        .description("Claude 5h, Claude weekly and Codex weekly as nested rings. Opens the usage page.")
+        .description("Codex weekly in white, then Claude 5h and weekly in orange. Opens the usage page.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline])
 }
 
@@ -279,9 +295,9 @@ extension Glance {
         claude: Ring(name: "Claude", account: nil, window: "5h", remaining: 53, resetsAt: nil),
         codex: Ring(name: "Codex", account: "mejkyss", window: "Weekly", remaining: 80, resetsAt: nil),
         rings: [
+            Ring(name: "Codex", account: "mejkyss", window: "Weekly", remaining: 40, resetsAt: nil),
             Ring(name: "Claude", account: nil, window: "5h", remaining: 82, resetsAt: nil),
             Ring(name: "Claude", account: nil, window: "Weekly", remaining: 51, resetsAt: nil),
-            Ring(name: "Codex", account: "mejkyss", window: "Weekly", remaining: 40, resetsAt: nil),
         ],
         attention: Bucket(count: 0, top: []),
         ready: Bucket(count: 2, top: [Chat(environmentId: "e", threadId: "t", title: "Two-Mac Sync for the Watch gateway and hub", project: "T3 Code", status: "ready", startedAt: nil)]),

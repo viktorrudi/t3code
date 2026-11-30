@@ -519,6 +519,7 @@ async function main() {
             ),
             Date.now(),
           ),
+          rings: glanceFor(grant, rows).rings,
           live: allowed.some((e) => !!e.connection),
           asOf: new Date().toISOString(),
         };
@@ -1127,15 +1128,13 @@ async function main() {
         .catch(() => {});
     }
   }, 5 * 60_000);
-  let widgetTick = 0;
   const pushTimer = setInterval(() => {
     void push.deliver().catch(() => {
       console.error("Watch notification delivery failed; retained for retry.");
     });
-    if (++widgetTick % 5 === 0)
-      void push
-        .refreshWidgets((grant) => revision(glanceFor(grant)))
-        .catch(() => console.error("Complication refresh push failed."));
+    void push
+      .refreshWidgets((grant) => revision(glanceFor(grant)))
+      .catch(() => console.error("Complication refresh push failed."));
   }, 2000);
   await Promise.all(watchers);
   clearInterval(pushTimer);

@@ -59,11 +59,11 @@ export function glance(
   return {
     claude: ring(claude, "5h"),
     codex: ring(codex, "Weekly"),
-    // The small usage complication nests every personal window it can fit.
+    // Nested rings, outside in: the last-used Codex account's week, then Claude's 5h and week.
     rings: [
+      ring(codex, "Weekly", false),
       ring(claude, "5h", false),
       ring(claude, "Weekly", false),
-      ring(codex, "Weekly", false),
     ].filter((r) => r !== null),
     attention: { count: attention.length, top: attention.slice(0, 3).map(pick) },
     ready: { count: ready.length, top: ready.slice(0, 3).map(pick) },
