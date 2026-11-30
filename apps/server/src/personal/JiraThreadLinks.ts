@@ -6,7 +6,6 @@ import {
   type JiraTicketLinkInput,
   type ThreadIssueKey,
 } from "@t3tools/contracts";
-import * as Config from "effect/Config";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Semaphore from "effect/Semaphore";
 import * as Context from "effect/Context";
@@ -17,7 +16,6 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as NodeOS from "node:os";
 
 import * as ServerConfig from "../config.ts";
 import * as IssueService from "../issue/IssueService.ts";
@@ -25,7 +23,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { eligibleJiraThread, linkedJiraThreads, linkedPullRequests } from "./JiraTicketWork.ts";
-import { JIRA_HOST, JIRA_TRACKER, jiraProject, ticketRoot } from "./SensoneoJira.ts";
+import { JIRA_HOST, JIRA_TRACKER, jiraProject, ticketRoot, ticketScripts } from "./SensoneoJira.ts";
 import * as ThreadTickets from "./ThreadTickets.ts";
 
 export class JiraThreadLinks extends Context.Service<
@@ -53,9 +51,7 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
-  const scripts = yield* Config.String("T3_JIRA_TICKET_SCRIPTS").pipe(
-    Config.withDefault(path.join(NodeOS.homedir(), ".claude/skills/ticket/scripts")),
-  );
+  const scripts = yield* ticketScripts();
 
   const set = Effect.fn("JiraThreadLinks.set")(function* (input: JiraTicketLinkInput) {
     const scope = jiraProject(input.key);
