@@ -120,6 +120,49 @@ describe("sidebarUsageRings", () => {
     });
   });
 
+  it("shows every enabled Codex account once across environments while keeping the recent ring", () => {
+    const providers = [
+      provider("codex", "codex", {
+        displayName: "Codex vrudi91",
+        auth: { status: "authenticated", email: "vrudi91@example.com" },
+      }),
+      provider("codex-mejkyss", "codex", {
+        displayName: "Codex mejkyss",
+        auth: { status: "authenticated", email: "mejkyss@example.com" },
+      }),
+      provider("codex-marketa", "codex", {
+        displayName: "Codex marketa",
+        auth: { status: "authenticated", email: "marketa@example.com" },
+      }),
+      provider("codex-remote", "codex", {
+        auth: { status: "authenticated", email: "MARKETA@example.com" },
+        usageLimits: { checkedAt: "2026-11-09T09:00:00Z", windows: [] },
+      }),
+      provider("codex-disabled", "codex", { enabled: false }),
+      provider("claudeAgent", "claudeAgent"),
+    ];
+    const used = new Map([
+      ["codex-marketa", 2],
+      ["codex-mejkyss", 1],
+    ]);
+    const accounts = sidebarUsageRings(providers, undefined, used, { codexAccounts: "all" });
+    expect(accounts.personal.map((track) => track.instanceId)).toEqual([
+      "codex-marketa",
+      "codex-mejkyss",
+      "codex",
+      "claudeAgent",
+    ]);
+    expect(accounts.personal.map((track) => track.account)).toEqual([
+      "marketa",
+      "mejkyss",
+      "vrudi91",
+      null,
+    ]);
+    expect(
+      sidebarUsageRings(providers, undefined, used).personal.map((track) => track.instanceId),
+    ).toEqual(["codex-marketa", "claudeAgent"]);
+  });
+
   it.each([
     { auth: { status: "unauthenticated" as const } },
     { usageLimits: undefined },

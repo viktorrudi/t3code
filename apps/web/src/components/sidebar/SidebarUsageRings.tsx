@@ -123,7 +123,9 @@ export function SidebarUsageRings({ onClick }: { readonly onClick: () => void })
   const providers = useAtomValue(primaryServerProvidersAtom);
   const minute = useNowMinute();
   const now = Date.parse(`${minute}Z`);
-  const groups = sidebarUsageRings(providers, m, useAtomValue(lastUsedAtom));
+  const groups = sidebarUsageRings(providers, m, useAtomValue(lastUsedAtom), {
+    codexAccounts: "all",
+  });
   if (groups.personal.length === 0 && groups.sensoneo.length === 0) return null;
   return (
     <SidebarMenuItem className="min-w-0 basis-full group-data-[collapsible=icon]:hidden">
@@ -139,11 +141,11 @@ export function SidebarUsageRings({ onClick }: { readonly onClick: () => void })
             aria-label={
               group === "personal" ? gt("Personal usage remaining") : gt("Sensoneo usage remaining")
             }
-            className="grid min-w-0 auto-rows-fr gap-1 px-1 first:pl-0 last:pr-0"
+            className="grid min-w-0 auto-rows-min content-start gap-1 px-1 first:pl-0 last:pr-0"
           >
             {groups[group].map((track) => (
               <UsageIndicator
-                key={track.instanceId}
+                key={track.accountKey}
                 track={track}
                 group={group === "personal" ? "Personal" : "Sensoneo"}
                 now={now}

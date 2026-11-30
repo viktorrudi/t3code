@@ -40,6 +40,7 @@ export function SidebarUsageSummary() {
     [...presentations.values()].flatMap((entry) => entry.serverConfig?.providers ?? []),
     m,
     useAtomValue(lastUsedAtom),
+    { codexAccounts: "all" },
   );
   if (!groups.personal.length && !groups.sensoneo.length) return null;
   return (
@@ -93,7 +94,7 @@ export function SidebarUsageSummary() {
                 .join(", ");
               return (
                 <Pressable
-                  key={track.instanceId}
+                  key={track.accountKey}
                   accessibilityRole="button"
                   accessibilityLabel={`${group === "personal" ? gt("Personal") : gt("Sensoneo")} · ${track.name}${track.account ? ` · ${track.account}` : ""}: ${details}${stale ? ` · ${gt("Stale")}` : ""}`}
                   onPress={() => navigation.dispatch(StackActions.push("Usage", { tab: "limits" }))}

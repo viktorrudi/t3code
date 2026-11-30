@@ -54,6 +54,7 @@ function accountTrack(
       : null;
   return {
     instanceId: provider.instanceId,
+    accountKey: `${provider.driver}:${provider.auth.email?.trim().toLowerCase() || provider.instanceId}`,
     name,
     account,
     windows,
@@ -102,6 +103,7 @@ export function sidebarUsageRings(
   providers: readonly ServerProvider[],
   m: MFunctionType = mFallback,
   lastUsed: ReadonlyMap<string, number> = new Map(),
+  options: { readonly codexAccounts?: "recent" | "all" } = {},
 ) {
   const enabled = providers
     .filter((provider) => provider.enabled && provider.auth.type !== "customEndpoint")
@@ -123,6 +125,29 @@ export function sidebarUsageRings(
     recentCodex ??
     enabled.find((provider) => provider.driver === "codex" && provider.instanceId === "codex") ??
     enabled.find((provider) => provider.driver === "codex");
+  const codexAccounts =
+    options.codexAccounts === "all"
+      ? [
+          ...new Map(
+            enabled
+              .filter((provider) => provider.driver === "codex")
+              .map(
+                (provider) =>
+                  [
+                    provider.auth.email?.trim().toLowerCase() || provider.instanceId,
+                    provider,
+                  ] as const,
+              )
+              .reverse(),
+          ).values(),
+        ].sort(
+          (a, b) =>
+            (lastUsed.get(b.instanceId) ?? 0) - (lastUsed.get(a.instanceId) ?? 0) ||
+            a.instanceId.localeCompare(b.instanceId),
+        )
+      : codex
+        ? [codex]
+        : [];
   const personal = enabled.find(
     (provider) => provider.driver === "claudeAgent" && provider.instanceId === "claudeAgent",
   );
@@ -134,7 +159,7 @@ export function sidebarUsageRings(
     enabled.find((provider) => provider.driver === "cursor");
   return {
     personal: [
-      ...(codex ? [accountTrack(codex, "Codex", m)] : []),
+      ...codexAccounts.map((provider) => accountTrack(provider, "Codex", m)),
       ...(personal ? [accountTrack(personal, "Claude", m)] : []),
     ],
     sensoneo: [
