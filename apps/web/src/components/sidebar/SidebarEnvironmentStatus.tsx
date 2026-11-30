@@ -183,6 +183,13 @@ function EnvironmentStatus({
         ? unavailable
         : gt("Collecting samples");
   const open = expanded && !collapsed;
+  // Details stay mounted until the collapse transition ends so closing animates too.
+  const [closing, setClosing] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open && !prefersReducedMotion()) setClosing(true);
+  }
   return (
     <div
       onPointerEnter={(event) => {
@@ -198,7 +205,10 @@ function EnvironmentStatus({
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) onDeactivate();
       }}
-      className={cn("min-w-0 rounded-sm", open && "bg-sidebar-row-hover")}
+      className={cn(
+        "min-w-0 rounded-sm transition-colors duration-180 ease-out motion-reduce:transition-none",
+        open && "bg-sidebar-row-hover",
+      )}
     >
       <Tooltip disabled={!collapsed}>
         <TooltipTrigger
@@ -302,34 +312,51 @@ function EnvironmentStatus({
           </div>
         </TooltipPopup>
       </Tooltip>
-      {open ? (
+      {open || closing ? (
         <div
-          id={detailsId}
-          role="group"
-          aria-label={gt("{name} details", { name })}
-          className="grid gap-1.5 px-1 pt-0.5 pb-1.5 text-2xs text-sidebar-muted-foreground"
-        >
-          {connected && (snapshot !== null || loading) ? (
-            <SidebarEnvironmentHistory
-              samples={history.samples}
-              now={now}
-              cpu={loading ? "–" : cpu}
-              memory={loading ? "–" : memory}
-              cpuEmptyLabel={emptyChartLabel(metrics.cpuPercent)}
-              memoryEmptyLabel={emptyChartLabel(metrics.memoryPercent)}
-            />
-          ) : null}
-          {connected ? (
-            freshness !== "" && !loading ? (
-              <span className="text-warning">{freshness}</span>
-            ) : null
-          ) : (
-            <span className="text-warning">{gt("Not connected; power state unknown")}</span>
+          inert={!open}
+          onTransitionEnd={(event) => {
+            if (event.target === event.currentTarget && !open) setClosing(false);
+          }}
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-180 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none",
+            open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
           )}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div
+              id={detailsId}
+              role="group"
+              aria-label={gt("{name} details", { name })}
+              className="grid gap-1.5 px-1 pt-0.5 pb-1.5 text-2xs text-sidebar-muted-foreground"
+            >
+              {connected && (snapshot !== null || loading) ? (
+                <SidebarEnvironmentHistory
+                  samples={history.samples}
+                  now={now}
+                  cpu={loading ? "–" : cpu}
+                  memory={loading ? "–" : memory}
+                  cpuEmptyLabel={emptyChartLabel(metrics.cpuPercent)}
+                  memoryEmptyLabel={emptyChartLabel(metrics.memoryPercent)}
+                />
+              ) : null}
+              {connected ? (
+                freshness !== "" && !loading ? (
+                  <span className="text-warning">{freshness}</span>
+                ) : null
+              ) : (
+                <span className="text-warning">{gt("Not connected; power state unknown")}</span>
+              )}
+            </div>
+          </div>
         </div>
       ) : null}
     </div>
   );
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 }
 
 function latestSuccess(result: AsyncResult.AsyncResult<HostResourcesSnapshot, unknown>) {

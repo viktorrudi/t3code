@@ -9,6 +9,8 @@ import * as Layer from "effect/Layer";
 import { Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { ticketRoot, ticketScripts } from "./SensoneoJira.ts";
+
 /**
  * The release target lives in the Sensoneo ticket skill's own `targets.json`, written by its
  * `deploy-status.mjs target` command. This runs that command instead of rewriting the file here, so
@@ -23,18 +25,20 @@ export class DeployTargets extends Context.Service<
   }
 >()("t3/personal/DeployTargets") {}
 
-const DEPLOY_STATUS = "/Users/viktorrudi/.claude/skills/ticket/scripts/deploy-status.mjs";
-const SKILL_ROOT = "/Users/viktorrudi/Documents/Repositories/sensoneo";
-
 const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const scripts = yield* ticketScripts();
 
   const run = Effect.fn("DeployTargets.run")(function* (args: ReadonlyArray<string>) {
-    const command = ChildProcess.make("/usr/bin/env", ["node", DEPLOY_STATUS, ...args], {
-      cwd: SKILL_ROOT,
-      stdin: "ignore",
-      stderr: "pipe",
-    });
+    const command = ChildProcess.make(
+      "/usr/bin/env",
+      ["node", `${scripts}/deploy-status.mjs`, ...args],
+      {
+        cwd: ticketRoot(),
+        stdin: "ignore",
+        stderr: "pipe",
+      },
+    );
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(command).pipe(
