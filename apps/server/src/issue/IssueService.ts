@@ -4,6 +4,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import {
   IssueOperationError,
@@ -183,6 +184,7 @@ export class IssueService extends Context.Service<
 
 const make = Effect.gen(function* () {
   const registry = yield* IssueTrackerRegistry.IssueTrackerRegistry;
+  const fs = yield* FileSystem.FileSystem;
   const projects = yield* ProjectService.ProjectService;
   const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const bindings = yield* IssueTrackerBindings.IssueTrackerBindingsRepository;
@@ -201,7 +203,7 @@ const make = Effect.gen(function* () {
   const resolveProjectTracker = (
     project: OrchestrationProjectShell,
     binding: IssueTrackerProjectBinding | undefined,
-    includeSensoneoJira: boolean,
+    jiraProjectScopes: ReadonlyArray<string>,
   ) =>
     (project.repositoryIdentity != null
       ? Effect.succeed(project.repositoryIdentity)
@@ -210,9 +212,11 @@ const make = Effect.gen(function* () {
       Effect.map((repositoryIdentity) => {
         const standalone = resolveStandaloneBinding(binding);
         const gitHost = resolveGitHostBindings({ ...project, repositoryIdentity });
-        const jira = includeSensoneoJira
-          ? jiraScopes(project).map((scope) => ({ tracker: JIRA_TRACKER, host: JIRA_HOST, scope }))
-          : [];
+        const jira = jiraProjectScopes.map((scope) => ({
+          tracker: JIRA_TRACKER,
+          host: JIRA_HOST,
+          scope,
+        }));
         return standalone === null ? [...gitHost, ...jira] : [standalone, ...gitHost, ...jira];
       }),
     );
@@ -254,17 +258,20 @@ const make = Effect.gen(function* () {
                 }),
             ),
           );
-          const jiraConfigured = shells.some((project) => jiraScopes(project).length > 0)
-            ? yield* registry.sensoneoJiraConfigured ?? Effect.succeed(false)
-            : false;
+          const jiraConfigured = yield* registry.sensoneoJiraConfigured ?? Effect.succeed(false);
           return yield* Effect.forEach(
             shells,
-            (project) =>
-              resolveProjectTracker(project, bound.get(project.id), jiraConfigured).pipe(
-                Effect.map((candidates) =>
-                  candidates.map((candidate) => ({ project, ...candidate })),
-                ),
-              ),
+            Effect.fnUntraced(function* (project) {
+              const scopes = jiraConfigured
+                ? yield* jiraScopes(project).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+                : [];
+              const candidates = yield* resolveProjectTracker(
+                project,
+                bound.get(project.id),
+                scopes,
+              );
+              return candidates.map((candidate) => ({ project, ...candidate }));
+            }),
             { concurrency: SCOPE_CONCURRENCY },
           );
         }),

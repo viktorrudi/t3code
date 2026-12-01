@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import { JIRA_HOST, JIRA_TRACKER, ticketRoot } from "../personal/SensoneoJira.ts";
 import * as Option from "effect/Option";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
@@ -156,6 +158,8 @@ function makeService(input: {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly trackers: ReadonlyArray<IssueTrackerApi>;
   readonly bindings?: Record<string, IssueTrackerProjectBinding>;
+  readonly realPath?: (path: string) => string;
+  readonly jiraConfigured?: boolean;
   readonly readBindings?: IssueTrackerBindings.IssueTrackerBindingsRepository["Service"]["list"];
 }) {
   return IssueService.IssueService.pipe(
@@ -175,10 +179,13 @@ function makeService(input: {
                   ),
                 ),
             }),
-            Layer.succeed(
-              IssueTrackerRegistry.IssueTrackerRegistry,
-              IssueTrackerRegistry.fromTrackers(input.trackers),
-            ),
+            Layer.succeed(IssueTrackerRegistry.IssueTrackerRegistry, {
+              ...IssueTrackerRegistry.fromTrackers(input.trackers),
+              sensoneoJiraConfigured: Effect.succeed(input.jiraConfigured ?? false),
+            }),
+            FileSystem.layerNoop({
+              realPath: (path) => Effect.succeed(input.realPath?.(path) ?? path),
+            }),
             Layer.mock(ProjectService.ProjectService)({
               listShells: () => Effect.succeed(input.projects),
               getShell: (projectId) =>
@@ -197,6 +204,42 @@ function makeService(input: {
 }
 
 describe("IssueService", () => {
+  it.effect("opens linked Jira issues when the project uses the ticket checkout's real path", () =>
+    Effect.gen(function* () {
+      const workspaceRoot = "/developer/sensoneo/sensoneo-frontend";
+      const service = yield* makeService({
+        projects: [
+          { ...project({ id: "sensoneo" }), workspaceRoot },
+          { ...project({ id: "unrelated" }), workspaceRoot: `${workspaceRoot}-other` },
+        ],
+        trackers: [fakeTracker({ kind: JIRA_TRACKER })],
+        jiraConfigured: true,
+        realPath: (path) => (path === `${ticketRoot()}/frontend` ? workspaceRoot : path),
+      });
+      const ref = {
+        projectId: "sensoneo" as ProjectId,
+        tracker: JIRA_TRACKER,
+        host: JIRA_HOST,
+        scope: "DRSI",
+        key: "DRSI-8872",
+      };
+      expect(
+        yield* service.detail({ ...ref, projectId: "unrelated" as ProjectId }).pipe(Effect.flip),
+      ).toMatchObject({ reason: "tracker-unsupported" });
+      expect((yield* service.detail(ref)).key).toBe("DRSI-8872");
+      expect(
+        yield* service.resolveUrl(`https://${JIRA_HOST}/browse/DRSI-8872`, ref.projectId),
+      ).toEqual({ ...ref, writable: false });
+      const listing = yield* service.list({ projectId: ref.projectId, state: "all" });
+      expect(listing.trackers).toContainEqual(
+        expect.objectContaining({ tracker: JIRA_TRACKER, configured: true }),
+      );
+      expect(yield* service.comment({ ...ref, body: "blocked" }).pipe(Effect.flip)).toMatchObject({
+        reason: "read-only",
+      });
+    }),
+  );
+
   it.effect("places a project where its host keeps its issues", () =>
     Effect.gen(function* () {
       const azure = IssueTrackerKind.make("azure-devops");

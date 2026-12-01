@@ -16,6 +16,7 @@ import {
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -258,6 +259,7 @@ describe("issue toolkit handlers", () => {
         Layer.provide(
           Layer.mergeAll(
             projectLayer,
+            FileSystem.layerNoop({}),
             Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
             Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
               list: Effect.succeed(new Map([[PROJECT_ID, { tracker, scope: "ENG" }]])),

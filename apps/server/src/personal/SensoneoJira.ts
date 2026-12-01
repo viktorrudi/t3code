@@ -33,13 +33,27 @@ export const ticketScripts = Effect.fn("SensoneoJira.ticketScripts")(function* (
   return homes[0]!;
 });
 
-export function jiraScopes(project: Pick<OrchestrationProjectShell, "workspaceRoot">) {
+export const jiraScopes = Effect.fn("SensoneoJira.jiraScopes")(function* (
+  project: Pick<OrchestrationProjectShell, "workspaceRoot">,
+) {
+  const fs = yield* FileSystem.FileSystem;
   const root = ticketRoot();
   const workspace = project.workspaceRoot.replace(/\/+$/u, "");
-  if (workspace === `${root}/frontend`) return JIRA_PROJECTS;
-  if (workspace === `${root}/test-composer/test-composer`) return ["FED"] as const;
+  const candidates = [
+    { path: `${root}/frontend`, scopes: JIRA_PROJECTS },
+    { path: `${root}/test-composer/test-composer`, scopes: ["FED"] as const },
+  ];
+  const exact = candidates.find((candidate) => candidate.path === workspace);
+  if (exact) return exact.scopes;
+  const resolved = yield* fs.realPath(workspace).pipe(Effect.orElseSucceed(() => workspace));
+  for (const candidate of candidates) {
+    const path = yield* fs
+      .realPath(candidate.path)
+      .pipe(Effect.orElseSucceed(() => candidate.path));
+    if (path === resolved) return candidate.scopes;
+  }
   return [];
-}
+});
 
 export function jiraProject(key: string) {
   const match = /^(RET|GRE|DRSI|FED)-\d{1,9}$/u.exec(key);

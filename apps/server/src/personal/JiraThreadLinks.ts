@@ -58,6 +58,7 @@ const make = Effect.gen(function* () {
     const thread = yield* eligibleJiraThread(input.threadId, input.key).pipe(
       Effect.provideService(Orchestrator.OrchestratorV2, orchestrator),
       Effect.provideService(ProjectService.ProjectService, projects),
+      Effect.provideService(FileSystem.FileSystem, fs),
       Effect.mapError(
         (cause) =>
           new JiraIssueError({ key: input.key, detail: "Could not read the chat.", cause }),

@@ -65,7 +65,7 @@ export const eligibleJiraThread = Effect.fn("JiraTicketWork.eligibleThread")(fun
   if (thread === null) return null;
   const project = yield* projects.getShell(thread.projectId);
   return Option.isSome(project) &&
-    jiraScopes(project.value).some((candidate) => candidate === scope)
+    (yield* jiraScopes(project.value)).some((candidate) => candidate === scope)
     ? thread
     : null;
 });
