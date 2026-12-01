@@ -1,5 +1,11 @@
+import { detectMobileComposerTrigger, mobileEnvironmentItems } from "./mobileEnvironmentMentions";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 
@@ -162,15 +168,81 @@ describe("mobile model mentions", () => {
       ["model:opencode:traex/gpt-6.1", "OpenCode · Traex"],
       ["model:traex:gpt-6.1", "Traex"],
     ]);
+    expect(
+      buildComposerModelItems([option("traex:gpt-6.1")], "", [provider("traex")], true).map(
+        (item) => item.id,
+      ),
+    ).toEqual(["model:traex:gpt-6.1"]);
+    expect(
+      buildComposerModelItems([option("traex:gpt-6.1")], "t", [provider("traex")], true),
+    ).toHaveLength(1);
+    expect(
+      buildComposerModelItems([option("traex:gpt-6.1")], "missing", [provider("traex")], true),
+    ).toEqual([]);
+    const rankedOptions = [
+      option("traex:gpt-6.1", { label: "GPT 6 Sol" }),
+      option("traex:gpt-6.1-astra", { label: "GPT 6 Astra" }),
+    ];
+    expect(buildComposerModelItems(rankedOptions, "gpt-6", [provider("traex")], true)).toEqual(
+      buildComposerModelItems(rankedOptions, "gpt-6", [provider("traex")]),
+    );
+    expect(
+      buildComposerModelItems(
+        Array.from({ length: 12 }, (_, index) => option(`traex:gpt-${index}`)),
+        "",
+        [provider("traex")],
+        true,
+      ),
+    ).toHaveLength(8);
+    const item = items.find((candidate) => candidate.id === "model:traex:gpt-6.1");
+    if (!item) throw new Error("Expected the Traex reference");
+    expect(
+      resolveComposerCommandSelection({
+        draftMessage: "Review with @gpt",
+        trigger: { rangeStart: 12, rangeEnd: 16 },
+        item,
+        delegateModelMentions: true,
+      }).text,
+    ).toBe("Review with model:traex/gpt-6.1 as subagent ");
   });
 
   it.each([
     ["missing", []],
     ["not installed", [provider("traex", { installed: false })]],
+    ["disabled", [provider("traex", { enabled: false })]],
     ["signed out", [provider("traex", { auth: { status: "unauthenticated" } })]],
     ["not ready", [provider("traex", { status: "error" })]],
     ["unavailable", [provider("traex", { availability: "unavailable" })]],
   ] as const)("does not suggest a preserved selection whose provider is %s", (_, providers) => {
     expect(buildComposerModelItems([option("traex:gpt-6.1")], "gpt", providers)).toEqual([]);
+  });
+});
+
+describe("mobile environment hash mentions", () => {
+  it("uses hashes for environments only in the personal fork", () => {
+    for (const query of ["", "Agents", "mac", "123"]) {
+      const text = `Compare #${query}`;
+      expect(detectMobileComposerTrigger(text, text.length, true)).toMatchObject({
+        kind: "environment",
+        query,
+        rangeStart: 8,
+      });
+      expect(detectMobileComposerTrigger(text, text.length, false)?.kind).toBe("pull-request");
+    }
+    expect(detectMobileComposerTrigger("# Heading", 9, true)).toBeNull();
+    expect(detectMobileComposerTrigger("issue#123", 9, true)).toBeNull();
+    expect(mobileEnvironmentItems([], "")).toEqual([]);
+    expect(
+      mobileEnvironmentItems(
+        [{ environmentId: EnvironmentId.make("agents"), label: "Agents Mac", machine: "laptop" }],
+        "",
+      ).map((item) => item.label),
+    ).toEqual(["Agents Mac"]);
+    expect(
+      mobileEnvironmentItems(
+        [{ environmentId: EnvironmentId.make("agents"), label: "Agents Mac", machine: "laptop" }],
+        "PC",
+      ),
+    ).toEqual([]);
   });
 });

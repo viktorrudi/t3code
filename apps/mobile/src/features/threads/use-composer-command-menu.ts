@@ -1,5 +1,7 @@
+import { detectMobileComposerTrigger, mobileEnvironmentItems } from "./mobileEnvironmentMentions";
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import * as Dialog from "../../components/ui/Dialog";
+import { MODEL_DELEGATION_SUFFIX } from "../../lib/modelMentionText";
 import type {
   EnvironmentId,
   ProjectId,
@@ -31,7 +33,6 @@ import {
 } from "../../state/use-composer-drafts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
-  detectComposerTrigger,
   replaceTextRange,
   serializeComposerFileLink,
   type ComposerTrigger,
@@ -188,12 +189,14 @@ export function buildComposerModelItems(
   modelOptions: ReadonlyArray<ModelOption>,
   query: string,
   providers: ReadonlyArray<ServerProvider>,
+  browseModels = false,
 ): ComposerCommandItem[] {
   // The picker retains saved selections even when their provider is no longer usable.
   const readyProviderIds = new Set(
     providers
       .filter(
         (provider) =>
+          provider.enabled &&
           provider.installed &&
           provider.status === "ready" &&
           provider.auth.status !== "unauthenticated" &&
@@ -201,22 +204,41 @@ export function buildComposerModelItems(
       )
       .map((provider) => provider.instanceId),
   );
-  return rankComposerModelMentions(
-    modelOptions.filter(
-      (option) =>
-        readyProviderIds.has(option.selection.instanceId) &&
-        !option.isUnavailable &&
-        !option.isHidden &&
-        !option.isLegacy,
-    ),
-    query,
-    (option) => ({
-      name: option.label,
-      ...(option.subtitle ? { subProvider: option.subtitle } : {}),
-      driverKind: option.providerDriver,
-      providerDisplayName: option.providerLabel,
-    }),
-  ).map((option) => ({
+  const candidates = modelOptions.filter(
+    (option) =>
+      readyProviderIds.has(option.selection.instanceId) &&
+      !option.isUnavailable &&
+      !option.isHidden &&
+      !option.isLegacy,
+  );
+  const searchable = (option: ModelOption) => ({
+    name: option.label,
+    ...(option.subtitle ? { subProvider: option.subtitle } : {}),
+    driverKind: option.providerDriver,
+    providerDisplayName: option.providerLabel,
+  });
+  const words = query.toLowerCase().replace(/[:/]+/g, " ").split(/\s+/).filter(Boolean);
+  const ranked = rankComposerModelMentions(candidates, query, searchable);
+  const matches =
+    browseModels && words.join("").length < 2
+      ? candidates
+          .filter((option) =>
+            words.every((word) =>
+              [
+                option.label,
+                option.subtitle,
+                option.providerLabel,
+                option.providerKey,
+                option.selection.model,
+              ]
+                .join(" ")
+                .toLowerCase()
+                .includes(word),
+            ),
+          )
+          .slice(0, 8)
+      : ranked;
+  return matches.map((option) => ({
     id: `model:${option.key}`,
     type: "model",
     option,
@@ -231,6 +253,7 @@ export function resolveComposerCommandSelection(input: {
   readonly draftMessage: string;
   readonly trigger: Pick<ComposerTrigger, "rangeStart" | "rangeEnd">;
   readonly item: ComposerCommandItem;
+  readonly delegateModelMentions?: boolean;
 }): { readonly text: string; readonly cursor: number } {
   const { draftMessage, trigger, item } = input;
   let replacement = "";
@@ -243,7 +266,11 @@ export function resolveComposerCommandSelection(input: {
   } else if (item.type === "provider-slash-command") {
     replacement = `/${item.command.name} `;
   } else if (item.type === "model") {
-    replacement = `${formatComposerModelMention(item.option.selection.instanceId, item.option.selection.model)} `;
+    const reference = formatComposerModelMention(
+      item.option.selection.instanceId,
+      item.option.selection.model,
+    );
+    replacement = `${reference}${input.delegateModelMentions ? MODEL_DELEGATION_SUFFIX : ""} `;
   }
   return replaceTextRange(draftMessage, trigger.rangeStart, trigger.rangeEnd, replacement);
 }
@@ -254,6 +281,8 @@ export function useComposerCommandMenu({
   environmentId,
   threadShells = EMPTY_THREAD_SHELLS,
   environments = EMPTY_ENVIRONMENTS,
+  hashEnvironments = EMPTY_ENVIRONMENTS,
+  personalFork = false,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
   projectCwd,
@@ -270,6 +299,7 @@ export function useComposerCommandMenu({
   onOpenModelPicker,
   modelOptions,
   modelProviders,
+  delegateModelMentions,
   onFreshSession,
   offersSideChat = false,
 }: {
@@ -278,6 +308,8 @@ export function useComposerCommandMenu({
   readonly environmentId: EnvironmentId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
+  readonly hashEnvironments?: ReadonlyArray<ComposerEnvironmentCandidate>;
+  readonly personalFork?: boolean;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
   readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;
   readonly currentThreadId?: ThreadId | null;
@@ -296,6 +328,7 @@ export function useComposerCommandMenu({
   readonly onOpenModelPicker: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
+  readonly delegateModelMentions?: boolean;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
@@ -349,7 +382,7 @@ export function useComposerCommandMenu({
     if (!enabled || selection.start !== selection.end) {
       return null;
     }
-    return detectComposerTrigger(draftMessage, selection.end);
+    return detectMobileComposerTrigger(draftMessage, selection.end, personalFork);
   })();
   const pathSearch = useComposerPathSearch({
     environmentId,
@@ -373,6 +406,9 @@ export function useComposerCommandMenu({
 
   const items = ((): ComposerCommandItem[] => {
     if (!trigger) return [];
+
+    if (trigger.kind === "environment")
+      return mobileEnvironmentItems(hashEnvironments, trigger.query);
 
     if (trigger.kind === "pull-request") {
       return pullRequestSearch.entries.map((entry) => ({
@@ -539,12 +575,13 @@ export function useComposerCommandMenu({
         : [];
       const modelItems =
         modelOptions && modelProviders
-          ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
+          ? buildComposerModelItems(modelOptions, trigger.query, modelProviders, personalFork)
           : [];
       return [
+        ...(personalFork ? modelItems : []),
         ...threadItems,
         ...environmentItems,
-        ...modelItems,
+        ...(!personalFork ? modelItems : []),
         ...pathSearch.entries.map((entry) => {
           const parts = entry.path.split("/");
           return {
@@ -565,7 +602,7 @@ export function useComposerCommandMenu({
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
     if (item.type === "environment") {
-      if (!ownerKey || trigger.kind !== "path") return;
+      if (!ownerKey || (trigger.kind !== "path" && trigger.kind !== "environment")) return;
       const record = environmentComposerContext(item.environmentId, item.label);
       const existing = getComposerDraftSnapshot(ownerKey).context?.records ?? [];
       const alreadyAttached = existing.some((entry) => entry.contextId === record.contextId);
@@ -685,7 +722,12 @@ export function useComposerCommandMenu({
       return;
     }
 
-    const result = resolveComposerCommandSelection({ draftMessage, trigger, item });
+    const result = resolveComposerCommandSelection({
+      draftMessage,
+      trigger,
+      item,
+      delegateModelMentions,
+    });
     setSelection({ start: result.cursor, end: result.cursor });
     onChangeDraftMessage(result.text);
   };
@@ -697,7 +739,9 @@ export function useComposerCommandMenu({
     items,
     skills,
     isLoading:
-      trigger?.kind === "pull-request" ? pullRequestSearch.isPending : pathSearch.isPending,
+      trigger?.kind === "pull-request"
+        ? pullRequestSearch.isPending
+        : trigger?.kind === "path" && pathSearch.isPending,
     error:
       trigger?.kind === "pull-request"
         ? pullRequestProjectId === null || pullRequestRepository === null

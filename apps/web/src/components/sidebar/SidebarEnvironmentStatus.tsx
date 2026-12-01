@@ -35,13 +35,13 @@ import {
   sidebarHostMetrics,
   sidebarBattery,
   orderSidebarEnvironments,
-} from "./SidebarEnvironmentStatus.logic";
+} from "@t3tools/client-runtime/environment-status";
 import { SidebarEnvironmentHistory } from "./SidebarEnvironmentHistory";
 import {
   EMPTY_RESOURCE_HISTORY,
   appendResourceHistory,
   type ResourceHistoryState,
-} from "./SidebarEnvironmentHistory.logic";
+} from "@t3tools/client-runtime/environment-history";
 
 const resourcesAtom = Atom.family((ids: string) =>
   Atom.make((get) => {
