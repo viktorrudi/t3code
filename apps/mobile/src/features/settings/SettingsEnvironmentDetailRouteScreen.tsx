@@ -223,8 +223,8 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })
               }
             />
-            {connected && capabilities?.preparedBuildUpdates === true ? (
-              <PreparedUpdateSection environmentId={environmentId} />
+            {capabilities?.preparedBuildUpdates === true ? (
+              <PreparedUpdateSection environmentId={environmentId} connected={connected} />
             ) : null}
             {outdated ? (
               <OutdatedServerUpdateSection

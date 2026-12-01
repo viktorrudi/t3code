@@ -198,12 +198,7 @@ export async function installLocalUpdate(
 }
 
 export function SidebarUpdatePill() {
-  return (
-    <>
-      <PreparedUpdateAction />
-      <SidebarUpdateControl />
-    </>
-  );
+  return <PreparedUpdateAction fallback={<SidebarUpdateControl />} />;
 }
 
 function SidebarUpdateControl() {

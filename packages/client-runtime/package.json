@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./prepared-updates": {
+      "types": "./src/preparedUpdates.ts",
+      "default": "./src/preparedUpdates.ts"
+    },
     "./state/thread-group-status": {
       "types": "./src/state/threadGroupStatus.ts",
       "default": "./src/state/threadGroupStatus.ts"

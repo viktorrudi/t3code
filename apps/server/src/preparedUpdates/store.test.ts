@@ -104,6 +104,12 @@ it("requires a registered adapter and independently matched installed or rollbac
   expect((await store.reconcile())?.phase).toBe("installing");
   await store.write("receipt.json", receipt);
   await expect(store.reconcile()).rejects.toThrow("target build");
+  await store.write("receipt.json", {
+    ...receipt,
+    phase: "failed",
+    observedFingerprint: "candidate",
+  });
+  await expect(store.reconcile()).rejects.toThrow("previous build");
   await store.write("receipt.json", { ...receipt, phase: "rolled-back" });
   expect((await store.reconcile())?.phase).toBe("rolled-back");
 });
@@ -113,7 +119,14 @@ it("recreates a handoff after a crash between the durable operation and handoff 
   const operation = await store.request(offer.offerId, manifestDigest(offer));
   await store.write("operation.json", { ...operation, phase: "installing" });
   const resumed = new PreparedUpdateStore(directory, environmentId);
+  await resumed.write("handoff.json", {
+    protocol: 1,
+    operation: { ...operation, operationId: "previous-operation" },
+    offer,
+  });
+  expect(await resumed.handoffMatches((await resumed.operation())!)).toBe(false);
   const handoff = await resumed.handoff();
+  expect(await resumed.handoffMatches(handoff)).toBe(true);
   expect(handoff.operationId).toBe(operation.operationId);
   expect(await resumed.read("handoff.json")).toMatchObject({ operation: handoff, offer });
 });
@@ -146,6 +159,17 @@ it("recovers a dead helper before cutover but keeps admission fenced after a des
   expect((await store.expireHandoff(100))?.phase).toBe("installing");
   expect((await store.operation())?.message).toContain("recovery");
   await expect(store.cancel(retry.operationId)).rejects.toThrow("cutover");
+  const verifying = { ...(await store.operation())!, phase: "verifying", message: null };
+  await store.write("operation.json", verifying);
+  await store.write("receipt.json", {
+    ...verifying,
+    previousFingerprint: offer.previousFingerprint,
+    targetFingerprint: offer.targetFingerprint,
+    observedFingerprint: offer.targetFingerprint,
+  });
+  expect((await store.expireHandoff(100))?.phase).toBe("verifying");
+  expect((await store.reconcile())?.message).toContain("recovery");
+  await expect(store.cancel(retry.operationId)).rejects.toThrow("no longer safe");
 });
 
 it("tracks TestFlight stages separately without changing the immutable host installation identity", async () => {

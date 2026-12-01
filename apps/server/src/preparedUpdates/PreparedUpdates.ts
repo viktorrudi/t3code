@@ -99,7 +99,7 @@ const make = Effect.gen(function* () {
     operation: PreparedUpdateOperation,
   ) {
     if (
-      operation.phase !== "installing" ||
+      (operation.phase !== "installing" && operation.phase !== "verifying") ||
       operation.handoffExpiresAt === null ||
       expiryTimers.has(operation.operationId)
     )
@@ -131,7 +131,7 @@ const make = Effect.gen(function* () {
           gate.lock.withPermit(
             Effect.gen(function* () {
               let operation = yield* reconcile();
-              if (operation?.phase === "installing") {
+              if (operation?.phase === "installing" || operation?.phase === "verifying") {
                 const now = yield* Clock.currentTimeMillis;
                 operation = yield* io(() => store.expireHandoff(now));
                 unfinished = operation !== null && !terminalOperation(operation);
@@ -144,9 +144,10 @@ const make = Effect.gen(function* () {
               if (operation.phase === "installing" || operation.phase === "verifying") {
                 yield* scheduleExpiry(operation);
                 gate.release ??= yield* Deferred.make<void>();
+                const handedOffOperation = operation;
                 if (
                   operation.phase === "installing" &&
-                  (yield* io(() => store.read("handoff.json"))) === null
+                  !(yield* io(() => store.handoffMatches(handedOffOperation)))
                 ) {
                   if ((yield* blockers) > 0) return;
                   yield* io(() => store.handoff());

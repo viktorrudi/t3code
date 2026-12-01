@@ -1,5 +1,8 @@
 import {
   EnvironmentId,
+  AuthEnvironmentMaintainScope,
+  type PreparedUpdateStatus,
+  type PreparedUpdateOperation,
   ProviderDriverKind,
   ServerSelfUpdateError,
   ProviderInstanceId,
@@ -50,6 +53,7 @@ import * as Persistence from "../platform/persistence.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
+  withPreparedUpdateAcknowledgement,
   applyServerWelcomeEvent,
   createServerEnvironmentAtoms,
   type FetchedMachineCatalog,
@@ -73,6 +77,7 @@ import {
   runDesktopCommitWithReconnectObserver,
 } from "./server.ts";
 import { runAtomCommand } from "./runtime.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
 import { applyServerConfigProjection } from "./serverConfigProjection.ts";
 
 const CONFIG = {
@@ -1943,6 +1948,142 @@ describe("resource telemetry history", () => {
         } finally {
           vi.useRealTimers();
         }
+      }),
+  );
+});
+
+describe("prepared update commands", () => {
+  it.effect("bounds an acknowledgement wait without claiming the server failed", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const pending = yield* withPreparedUpdateAcknowledgement(
+        Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+        TARGET.environmentId,
+      ).pipe(Effect.flip, Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("30 seconds");
+      expect(yield* Fiber.join(pending)).toMatchObject({
+        _tag: "EnvironmentRpcUnavailableError",
+        message: "Update status unavailable",
+      });
+    }),
+  );
+  it.effect.each(["requestPreparedUpdate", "cancelPreparedUpdate"] as const)(
+    "%s refreshes status immediately after acceptance",
+    (command) =>
+      Effect.gen(function* () {
+        let reads = 0;
+        const operation: PreparedUpdateOperation = {
+          operationId: "operation-1",
+          offerId: "offer-1",
+          manifestSha256: "a".repeat(64),
+          environmentId: TARGET.environmentId,
+          sourceCommit: "b".repeat(40),
+          phase: command === "requestPreparedUpdate" ? "waiting-for-idle" : "cancelled",
+          requestedAt: "2026-12-01T00:00:00.000Z",
+          handoffExpiresAt: null,
+          message: null,
+        };
+        const initial: PreparedUpdateStatus = {
+          offer: null,
+          manifestSha256: null,
+          operation: null,
+          adapterReady: false,
+          canCancel: false,
+          mobileRelease: null,
+          blockers: 0,
+        };
+        const client = {
+          [WS_METHODS.serverPreparedUpdateStatus]: () =>
+            Effect.sync(() => ({
+              ...initial,
+              operation: reads++ === 0 ? null : operation,
+            })),
+          [WS_METHODS.serverRequestPreparedUpdate]: () => Effect.succeed(operation),
+          [WS_METHODS.serverCancelPreparedUpdate]: () => Effect.succeed(operation),
+        } as unknown as WsRpcProtocolClient;
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target: TARGET,
+          state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+            ...AVAILABLE_CONNECTION_STATE,
+            phase: "connected",
+          }),
+          session: yield* SubscriptionRef.make(Option.some(session(client))),
+          prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_id, effect) =>
+          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+        const runStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["runStream"] = (
+          _id,
+          stream,
+        ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+        const runtime = Atom.runtime(
+          Layer.mergeAll(
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+              run,
+              runStream,
+              followStream: runStream,
+            } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+            Layer.succeed(
+              Persistence.EnvironmentCacheStore,
+              {} as Persistence.EnvironmentCacheStore["Service"],
+            ),
+          ),
+        );
+        const atoms = createServerEnvironmentAtoms(runtime, {
+          initialConfigValueAtom: () => Atom.make(CONFIG),
+        });
+        const sessionAtom = createEnvironmentSessionAtoms(runtime).sessionStateAtom(
+          TARGET.environmentId,
+        );
+        const registry = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            AtomRegistry.make({
+              initialValues: [
+                [
+                  sessionAtom,
+                  AsyncResult.success({
+                    authenticated: true,
+                    auth: {
+                      policy: "remote-reachable",
+                      bootstrapMethods: [],
+                      sessionMethods: [],
+                      sessionCookieName: "test",
+                    },
+                    scopes: [],
+                    permissions: [AuthEnvironmentMaintainScope],
+                  }),
+                  { skipInitialRun: true },
+                ],
+              ],
+            }),
+          ),
+          (value) => Effect.sync(() => value.dispose()),
+        );
+        const status = atoms.preparedUpdateStatus({
+          environmentId: TARGET.environmentId,
+          input: {},
+        });
+        yield* AtomRegistry.mount(registry, status);
+        expect((yield* AtomRegistry.getResult(registry, status)).operation).toBeNull();
+        const runUpdate =
+          command === "requestPreparedUpdate"
+            ? atoms.requestPreparedUpdate.run(registry, {
+                environmentId: TARGET.environmentId,
+                input: { offerId: operation.offerId, manifestSha256: operation.manifestSha256 },
+              })
+            : atoms.cancelPreparedUpdate.run(registry, {
+                environmentId: TARGET.environmentId,
+                input: { operationId: operation.operationId },
+              });
+        yield* runUpdate;
+        expect(
+          (yield* AtomRegistry.getResult(registry, status, { suspendOnWaiting: true })).operation,
+        ).toEqual(operation);
+        expect(reads).toBe(2);
       }),
   );
 });

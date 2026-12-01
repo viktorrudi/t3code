@@ -4,6 +4,7 @@ import {
   markedTextEnglish,
   resolveMarkedText,
   thrownErrorMessage,
+  translatableMessage,
 } from "../errors/translatable.ts";
 import {
   type EnvironmentId,
@@ -51,6 +52,7 @@ import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import {
   currentSession,
+  EnvironmentRpcUnavailableError,
   isRpcClientError,
   request,
   requestGuarded,
@@ -911,6 +913,22 @@ export function recordFetchedWorkspaceSnapshot(
   );
 }
 
+export const withPreparedUpdateAcknowledgement = Effect.fn("PreparedUpdates.acknowledgement")(
+  <A, E, R>(effect: Effect.Effect<A, E, R>, environmentId: EnvironmentId) =>
+    effect.pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.seconds(30),
+        orElse: () =>
+          Effect.fail(
+            new EnvironmentRpcUnavailableError({
+              environmentId,
+              ...translatableMessage(msg("Update status unavailable")),
+            }),
+          ),
+      }),
+    ),
+);
+
 export function createServerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     EnvironmentRegistry.EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
@@ -1437,6 +1455,19 @@ export function createServerEnvironmentAtoms<R, E>(
     concurrency: configConcurrency,
   });
 
+  const preparedUpdateStatus = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:server:prepared-update-status",
+    tag: WS_METHODS.serverPreparedUpdateStatus,
+    staleTimeMs: 2_000,
+    refreshIntervalMs: 5_000,
+  });
+  const refreshPreparedUpdateStatus = Effect.fn("PreparedUpdates.refreshStatus")(
+    (
+      { environmentId }: { readonly environmentId: EnvironmentId },
+      registry: AtomRegistry.AtomRegistry,
+    ) => Effect.sync(() => registry.refresh(preparedUpdateStatus({ environmentId, input: {} }))),
+  );
+
   return {
     configValueAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
@@ -1728,19 +1759,28 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:update-provider",
       tag: WS_METHODS.serverUpdateProvider,
     }),
-    preparedUpdateStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:server:prepared-update-status",
-      tag: WS_METHODS.serverPreparedUpdateStatus,
-      staleTimeMs: 2_000,
-      refreshIntervalMs: 5_000,
-    }),
+    preparedUpdateStatus,
     requestPreparedUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:request-prepared-update",
       tag: WS_METHODS.serverRequestPreparedUpdate,
+      execute: (input, _registry, environmentId) =>
+        withPreparedUpdateAcknowledgement(
+          requestGuarded(WS_METHODS.serverRequestPreparedUpdate, input),
+          environmentId,
+        ),
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+      onSettled: refreshPreparedUpdateStatus,
     }),
     cancelPreparedUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:cancel-prepared-update",
       tag: WS_METHODS.serverCancelPreparedUpdate,
+      execute: (input, _registry, environmentId) =>
+        withPreparedUpdateAcknowledgement(
+          requestGuarded(WS_METHODS.serverCancelPreparedUpdate, input),
+          environmentId,
+        ),
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+      onSettled: refreshPreparedUpdateStatus,
     }),
     updateServer,
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {

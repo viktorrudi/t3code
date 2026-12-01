@@ -10,17 +10,20 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { acquireServiceSelectionLock } from "../cloud/serviceSelectionLock.ts";
-import { manifestDigest, PreparedUpdateStore } from "./store.ts";
+import {
+  decodePreparedUpdateHandoff,
+  manifestDigest,
+  PreparedUpdateStore,
+  verifyReceiptBuild,
+} from "./store.ts";
 
-const Handoff = Schema.Struct({
-  protocol: Schema.Literal(1),
-  operation: PreparedUpdateOperation,
-  offer: PreparedUpdateOffer,
-});
 const SupervisorState = Schema.Struct({
   operationId: Schema.String,
   manifestSha256: Schema.String,
   attempts: Schema.Int,
+  recoveryFailure: Schema.optionalKey(
+    Schema.Literals(["stop", "rollback", "start", "ready", "recording"]),
+  ),
   stage: Schema.Literals([
     "preflight",
     "stopping",
@@ -31,7 +34,6 @@ const SupervisorState = Schema.Struct({
     "complete",
   ]),
 });
-const decodeHandoff = Schema.decodeUnknownSync(Handoff);
 const decodeReceipt = Schema.decodeUnknownSync(PreparedUpdateReceipt);
 const decodeSupervisorState = Schema.decodeUnknownSync(SupervisorState);
 type SupervisorState = typeof SupervisorState.Type;
@@ -74,7 +76,7 @@ export async function runPreparedUpdateSupervisor(input: {
   const store = new PreparedUpdateStore(directory, environmentId);
   const unlock = await acquireServiceSelectionLock(`${directory}/supervisor-state.json`);
   try {
-    const handoff = decodeHandoff(await store.read("handoff.json"));
+    const handoff = decodePreparedUpdateHandoff(await store.read("handoff.json"));
     const { offer, operation } = handoff;
     if (
       offer.environmentId !== environmentId ||
@@ -85,7 +87,7 @@ export async function runPreparedUpdateSupervisor(input: {
       offer.adapterId !== adapter.adapterId
     )
       throw new Error("Installation handoff does not match the trusted environment and adapter.");
-    const current = await store.operation();
+    const current = await store.reconcile();
     if (
       current?.operationId !== operation.operationId ||
       current.manifestSha256 !== operation.manifestSha256
@@ -102,8 +104,10 @@ export async function runPreparedUpdateSupervisor(input: {
         receipt.environmentId === environmentId &&
         receipt.sourceCommit === offer.sourceCommit &&
         ["installed", "failed", "rolled-back"].includes(receipt.phase)
-      )
+      ) {
+        verifyReceiptBuild(receipt, offer);
         return receipt;
+      }
     }
     let state: SupervisorState = {
       operationId: operation.operationId,
@@ -206,12 +210,23 @@ export async function runPreparedUpdateSupervisor(input: {
         return await receipt("failed", observed, message);
       }
       await checkpoint("restoring");
-      await adapter.stop();
-      await adapter.rollback(offer, operation);
-      await adapter.start();
-      const observed = await verifyReady(offer.previousFingerprint);
-      await checkpoint("complete");
-      return await receipt("rolled-back", observed, message);
+      let recoveryStage: NonNullable<SupervisorState["recoveryFailure"]> = "stop";
+      try {
+        await adapter.stop();
+        recoveryStage = "rollback";
+        await adapter.rollback(offer, operation);
+        recoveryStage = "start";
+        await adapter.start();
+        recoveryStage = "ready";
+        const observed = await verifyReady(offer.previousFingerprint);
+        recoveryStage = "recording";
+        await checkpoint("complete");
+        return await receipt("rolled-back", observed, message);
+      } catch (recoveryError) {
+        state = { ...state, stage: "restoring", recoveryFailure: recoveryStage };
+        await store.write("supervisor-state.json", state);
+        throw recoveryError;
+      }
     }
   } finally {
     unlock();

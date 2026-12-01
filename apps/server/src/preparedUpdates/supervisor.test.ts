@@ -114,20 +114,45 @@ it.each(["preflight", "stopping", "publishing", "starting", "verifying", "comple
   },
 );
 
-it("rolls back a failed trial and verifies the previous runtime before releasing the fence", async () => {
-  const f = await fixture();
-  try {
-    f.state.rejectTarget = true;
-    const result = await runPreparedUpdateSupervisor(f);
-    expect(result.phase).toBe("rolled-back");
-    expect(result.observedFingerprint).toBe("previous");
-    expect(f.state.running).toBe(true);
-    expect(f.state.rollbacks).toBe(1);
-    expect((await f.store.reconcile())?.phase).toBe("rolled-back");
-  } finally {
-    await NodeFSP.rm(f.directory, { recursive: true, force: true });
-  }
-});
+it.each([false, true])(
+  "rolls back a failed trial and verifies the previous runtime (recovery interrupted: %s)",
+  async (interruptRecovery) => {
+    const f = await fixture();
+    try {
+      f.state.rejectTarget = true;
+      if (interruptRecovery) {
+        await expect(
+          runPreparedUpdateSupervisor({
+            ...f,
+            adapter: {
+              ...f.adapter,
+              rollback: async () => {
+                throw new Error("fixture rollback failed");
+              },
+            },
+          }),
+        ).rejects.toThrow("fixture rollback failed");
+        expect(await f.store.read("supervisor-state.json")).toMatchObject({
+          operationId: f.operation.operationId,
+          stage: "restoring",
+          recoveryFailure: "rollback",
+        });
+        expect((await f.store.reconcile())?.phase).toBe("verifying");
+        expect((await f.store.expireHandoff(Number.MAX_SAFE_INTEGER))?.message).toContain(
+          "recovery failed",
+        );
+      }
+      const result = await runPreparedUpdateSupervisor(f);
+      expect(result.phase).toBe("rolled-back");
+      expect(result.observedFingerprint).toBe("previous");
+      expect(f.state.running).toBe(true);
+      expect(f.state.rollbacks).toBe(1);
+      expect((await f.store.reconcile())?.phase).toBe("rolled-back");
+    } finally {
+      await NodeFSP.rm(f.directory, { recursive: true, force: true });
+    }
+  },
+);
 
 it("rejects changed artifacts before stopping and refuses a superseded handoff", async () => {
   const f = await fixture();
@@ -174,3 +199,24 @@ it("serializes cancellation and expiry against a supervisor claim without blocki
     await NodeFSP.rm(f.directory, { recursive: true, force: true });
   }
 });
+
+it.each(["installing", "installed"] as const)(
+  "does not reuse an unverified target receipt from a %s operation",
+  async (phase) => {
+    const f = await fixture();
+    try {
+      await f.store.write("operation.json", { ...(await f.store.operation())!, phase });
+      await f.store.write("receipt.json", {
+        ...(await f.store.operation())!,
+        phase: "installed",
+        previousFingerprint: f.offer.previousFingerprint,
+        targetFingerprint: f.offer.targetFingerprint,
+        observedFingerprint: f.offer.previousFingerprint,
+      });
+      await expect(runPreparedUpdateSupervisor(f)).rejects.toThrow("target build");
+      expect(f.state.stops).toBe(0);
+    } finally {
+      await NodeFSP.rm(f.directory, { recursive: true, force: true });
+    }
+  },
+);

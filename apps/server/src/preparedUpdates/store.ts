@@ -22,12 +22,43 @@ const decodeOffer = Schema.decodeUnknownSync(PreparedUpdateOffer);
 const decodeOperation = Schema.decodeUnknownSync(PreparedUpdateOperation);
 const decodeReceipt = Schema.decodeUnknownSync(PreparedUpdateReceipt);
 const receiptOperation = Schema.decodeSync(PreparedUpdateOperation);
+export const decodePreparedUpdateHandoff = Schema.decodeUnknownSync(
+  Schema.Struct({
+    protocol: Schema.Literal(1),
+    operation: PreparedUpdateOperation,
+    offer: PreparedUpdateOffer,
+  }),
+);
 export const manifestDigest = (offer: PreparedUpdateOffer) =>
   NodeCrypto.createHash("sha256")
     .update(JSON.stringify(encodeOffer(offer)))
     .digest("hex");
 export const terminalOperation = (operation: PreparedUpdateOperation) =>
   ["installed", "cancelled", "failed", "rolled-back"].includes(operation.phase);
+
+export const verifyReceiptBuild = (
+  receipt: typeof PreparedUpdateReceipt.Type,
+  offer: PreparedUpdateOffer,
+) => {
+  if (
+    receipt.environmentId !== offer.environmentId ||
+    receipt.offerId !== offer.offerId ||
+    receipt.sourceCommit !== offer.sourceCommit ||
+    receipt.manifestSha256 !== manifestDigest(offer) ||
+    receipt.previousFingerprint !== offer.previousFingerprint ||
+    receipt.targetFingerprint !== offer.targetFingerprint
+  )
+    throw new Error("Installer receipt does not match the prepared build.");
+  if (receipt.phase === "installed" && receipt.observedFingerprint !== offer.targetFingerprint)
+    throw new Error("Installer did not verify the target build.");
+  if (
+    (receipt.phase === "rolled-back" || receipt.phase === "failed") &&
+    receipt.observedFingerprint !== offer.previousFingerprint
+  )
+    throw new Error("Installer did not verify the previous build.");
+  if (!["installing", "verifying", "installed", "failed", "rolled-back"].includes(receipt.phase))
+    throw new Error("Invalid installer receipt phase.");
+};
 
 export class PreparedUpdateStore {
   readonly directory: string;
@@ -138,6 +169,20 @@ export class PreparedUpdateStore {
     return operation;
   }
 
+  async handoffMatches(operation: PreparedUpdateOperation) {
+    const raw = await this.read("handoff.json");
+    if (raw === null) return false;
+    const handoff = decodePreparedUpdateHandoff(raw);
+    return (
+      handoff.operation.operationId === operation.operationId &&
+      handoff.operation.environmentId === operation.environmentId &&
+      handoff.operation.manifestSha256 === operation.manifestSha256 &&
+      handoff.operation.sourceCommit === operation.sourceCommit &&
+      handoff.operation.offerId === operation.offerId &&
+      manifestDigest(handoff.offer) === operation.manifestSha256
+    );
+  }
+
   async canCancel() {
     const operation = await this.operation();
     if (!operation) return false;
@@ -190,7 +235,7 @@ export class PreparedUpdateStore {
     const operation = await this.operation();
     if (
       !operation ||
-      operation.phase !== "installing" ||
+      (operation.phase !== "installing" && operation.phase !== "verifying") ||
       operation.handoffExpiresAt === null ||
       operation.handoffExpiresAt > now
     )
@@ -210,7 +255,7 @@ export class PreparedUpdateStore {
       if (
         !current ||
         current.operationId !== operation.operationId ||
-        current.phase !== "installing"
+        (current.phase !== "installing" && current.phase !== "verifying")
       )
         return current;
       const state = await this.read("supervisor-state.json");
@@ -221,10 +266,13 @@ export class PreparedUpdateStore {
         state.operationId === operation.operationId &&
         "stage" in state &&
         state.stage !== "preflight";
-      if (destructive) {
+      if (destructive || current.phase === "verifying") {
         const held = {
           ...current,
-          message: "Installer recovery is required before work can resume.",
+          message:
+            state !== null && typeof state === "object" && "recoveryFailure" in state
+              ? "Installer recovery failed. Recovery is required before work can resume."
+              : "Installer recovery is required before work can resume.",
         };
         if (held.message !== current.message) await this.write("operation.json", held);
         return held;
@@ -257,23 +305,12 @@ export class PreparedUpdateStore {
     )
       return operation;
     const offer = await this.offer();
-    if (
-      !offer ||
-      manifestDigest(offer) !== operation.manifestSha256 ||
-      receipt.previousFingerprint !== offer.previousFingerprint ||
-      receipt.targetFingerprint !== offer.targetFingerprint
-    )
-      throw new Error("Installer receipt does not match the prepared build.");
-    if (receipt.phase === "installed" && receipt.observedFingerprint !== offer.targetFingerprint)
-      throw new Error("Installer did not verify the target build.");
-    if (
-      receipt.phase === "rolled-back" &&
-      receipt.observedFingerprint !== offer.previousFingerprint
-    )
-      throw new Error("Installer did not verify the rollback build.");
-    if (!["installing", "verifying", "installed", "failed", "rolled-back"].includes(receipt.phase))
-      throw new Error("Invalid installer receipt phase.");
-    const next = receiptOperation(receipt);
+    if (offer === null) throw new Error("Installer receipt does not match the prepared build.");
+    verifyReceiptBuild(receipt, offer);
+    const next = {
+      ...receiptOperation(receipt),
+      message: receipt.message ?? (receipt.phase === operation.phase ? operation.message : null),
+    };
     if (JSON.stringify(next) !== JSON.stringify(operation))
       await this.write("operation.json", next);
     return next;

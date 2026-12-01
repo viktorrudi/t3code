@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
+import * as DesktopUserData from "./DesktopUserData.ts";
 
 const defaultInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -60,6 +61,34 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
+  it.effect("isolates the packaged Electron profile with an explicit app data directory", () =>
+    Effect.gen(function* () {
+      const environment = yield* makeEnvironment(
+        { isPackaged: true },
+        {
+          T3CODE_HOME: "/isolated/backend",
+          T3CODE_DESKTOP_APP_DATA_DIR: " /isolated/electron ",
+        },
+      );
+      const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment).pipe(
+        Effect.provide(NodeServices.layer),
+      );
+      assert.equal(environment.appDataDirectory, "/isolated/electron");
+      assert.equal(environment.baseDir, "/isolated/backend");
+      assert.equal(userDataPath, "/isolated/electron/t3code-v2");
+    }),
+  );
+
+  it.effect("rejects a relative app data override before selecting an Electron profile", () =>
+    Effect.gen(function* () {
+      const error = yield* makeEnvironment(
+        {},
+        { T3CODE_DESKTOP_APP_DATA_DIR: "relative/electron" },
+      ).pipe(Effect.flip);
+      assert.equal(error._tag, "ConfigError");
+    }),
+  );
+
   it.effect("keeps implicit development state separate from production state", () =>
     Effect.gen(function* () {
       const development = yield* makeEnvironment(
@@ -70,6 +99,7 @@ describe("DesktopEnvironment", () => {
 
       assert.equal(development.stateDir, "/Users/alice/.t3/dev");
       assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(production.appDataDirectory, "/Users/alice/Library/Application Support");
     }),
   );
 });

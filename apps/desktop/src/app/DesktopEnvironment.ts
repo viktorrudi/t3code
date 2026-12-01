@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
@@ -148,7 +149,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const homeDirectory = input.homeDirectory;
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
-  const appDataDirectory =
+  const defaultAppDataDirectory =
     input.platform === "win32"
       ? Option.getOrElse(config.appDataDirectory, () =>
           path.join(homeDirectory, "AppData", "Roaming"),
@@ -156,6 +157,18 @@ const make = Effect.fn("desktop.environment.make")(function* (
       : input.platform === "darwin"
         ? path.join(homeDirectory, "Library", "Application Support")
         : Option.getOrElse(config.xdgConfigHome, () => path.join(homeDirectory, ".config"));
+  const appDataDirectory = Option.isSome(config.appDataDirectoryOverride)
+    ? yield* Schema.decodeEffect(
+        Schema.String.check(
+          Schema.makeFilter<string>(
+            (value) =>
+              path.isAbsolute(value) || "T3CODE_DESKTOP_APP_DATA_DIR must be an absolute path.",
+          ),
+        ),
+      )(config.appDataDirectoryOverride.value).pipe(
+        Effect.mapError((cause) => new Config.ConfigError(cause)),
+      )
+    : defaultAppDataDirectory;
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
     joinPath: path.join,
