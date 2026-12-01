@@ -1,3 +1,4 @@
+import { PreparedUpdateSection } from "./PreparedUpdateSection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
@@ -222,6 +223,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })
               }
             />
+            {connected && capabilities?.preparedBuildUpdates === true ? (
+              <PreparedUpdateSection environmentId={environmentId} />
+            ) : null}
             {outdated ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}

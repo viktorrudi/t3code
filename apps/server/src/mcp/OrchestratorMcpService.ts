@@ -880,11 +880,12 @@ function threadTitle(input: {
 }
 
 function threadSettlement(
-  thread: Pick<OrchestrationV2ThreadShell, "settledOverride" | "settledAt">,
-): Pick<OrchestratorMcpThreadListItem, "settled" | "settledAt"> {
+  thread: Pick<OrchestrationV2ThreadShell, "settledOverride" | "settledAt" | "queuedSettlement">,
+): Pick<OrchestratorMcpThreadListItem, "settled" | "settledAt" | "settleQueued"> {
   const settled = thread.settledOverride === "settled";
   return {
     settled,
+    settleQueued: thread.queuedSettlement != null,
     settledAt: settled && thread.settledAt !== null ? DateTime.formatIso(thread.settledAt) : null,
   };
 }

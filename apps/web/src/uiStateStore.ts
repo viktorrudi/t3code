@@ -1,3 +1,4 @@
+import { parseSensoneoFilter, type SensoneoFilter } from "@t3tools/client-runtime/sensoneo-filter";
 import { Debouncer } from "@tanstack/react-pacer";
 import { PullRequestMergeMethod } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -20,6 +21,7 @@ const LEGACY_PERSISTED_STATE_KEYS = [
 ] as const;
 
 export interface PersistedUiState {
+  sensoneoFilter?: SensoneoFilter;
   projectExpandedById?: Record<string, boolean>;
   projectOrder?: string[];
   threadLastVisitedAtById?: Record<string, string>;
@@ -35,6 +37,7 @@ export interface PersistedUiState {
 }
 
 export interface UiProjectState {
+  sensoneoFilter: SensoneoFilter;
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
   sidebarProjectScopeKeys: string[];
@@ -57,6 +60,7 @@ export interface UiState
   extends UiProjectState, UiThreadState, UiEndpointState, UiPullRequestState {}
 
 const initialState: UiState = {
+  sensoneoFilter: "all",
   projectExpandedById: {},
   projectOrder: [],
   sidebarProjectScopeKeys: [],
@@ -142,6 +146,7 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
       : sanitizeStringArray(parsed.projectOrder);
 
   return {
+    sensoneoFilter: parseSensoneoFilter(parsed.sensoneoFilter),
     projectExpandedById,
     projectOrder,
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
@@ -221,6 +226,7 @@ export function persistState(state: UiState): void {
         projectOrder: state.projectOrder,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
+        sensoneoFilter: state.sensoneoFilter,
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
         // Older clients read only this field.
         sidebarProjectScopeKey:
@@ -423,6 +429,7 @@ export function reorderProjects(
 }
 
 interface UiStateStore extends UiState {
+  setSensoneoFilter: (mode: SensoneoFilter) => void;
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setThreadChangedFilesExpanded: (threadId: string, turnId: string, expanded: boolean) => void;
@@ -439,6 +446,7 @@ interface UiStateStore extends UiState {
 
 export const useUiStateStore = create<UiStateStore>((set) => ({
   ...readPersistedState(),
+  setSensoneoFilter: (sensoneoFilter) => set({ sensoneoFilter }),
   markThreadVisited: (threadId, visitedAt) =>
     set((state) => markThreadVisited(state, threadId, visitedAt)),
   markThreadUnread: (threadId, latestTurnCompletedAt) =>

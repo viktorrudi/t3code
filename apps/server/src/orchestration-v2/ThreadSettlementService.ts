@@ -354,6 +354,21 @@ export const make = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings;
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
     const threads = yield* projections.getSettlementCandidates(threadId);
+    for (const thread of threads) {
+      if (thread.queuedSettlement == null) continue;
+      yield* orchestrator
+        .dispatch({
+          type: "thread.settle.queued",
+          threadId: thread.id,
+          commandId: CommandId.make(`server:queued-settle:${thread.id}:${yield* random.uuidV4()}`),
+          requestId: thread.queuedSettlement.requestId,
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Queued settlement deferred", { threadId: thread.id, cause }),
+          ),
+        );
+    }
     if (threads.length === 0) return;
     const projectShells = yield* projectStore.listShells();
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
@@ -364,6 +379,7 @@ export const make = Effect.gen(function* () {
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
+        thread.queuedSettlement == null &&
         (automaticSettlementEnabled || thread.lineage.relationshipToParent === "subagent") &&
         isAutoSettlementCandidate(thread, nowMs),
     );
@@ -756,6 +772,9 @@ export const make = Effect.gen(function* () {
       case "thread.archived":
       case "thread.deleted":
         return enqueueFullSweep();
+      case "thread.metadata-updated":
+      case "runtime-request.updated":
+      case "thread.guest-share-updated":
       case "thread.pull-request-link-updated":
       case "thread.pull-request-synced":
       case "thread.issue-synced":

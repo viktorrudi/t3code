@@ -1,3 +1,4 @@
+import * as PreparedUpdateAdmission from "../preparedUpdates/admission.ts";
 import { CommandId, type RunId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -122,7 +123,9 @@ export const layerExecutor: Layer.Layer<
       runId: RunId,
       willRetry: boolean,
     ) =>
-      providerTurnStart.start({ threadId: effect.threadId, runId, willRetry }).pipe(
+      PreparedUpdateAdmission.withStart(
+        providerTurnStart.start({ threadId: effect.threadId, runId, willRetry }),
+      ).pipe(
         Effect.catchCauseIf(
           (cause) => !willRetry && !Cause.hasInterruptsOnly(cause),
           (cause) =>
@@ -1000,6 +1003,7 @@ export const layerWithOptions = (
         },
         (effect, _filter?: ClaimFilter) =>
           effect.pipe(
+            Effect.ensuring(PreparedUpdateAdmission.notify),
             Effect.mapError((cause) =>
               isOrchestrationEffectWorkerError(cause)
                 ? cause

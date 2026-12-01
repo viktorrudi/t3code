@@ -13,7 +13,11 @@ vi.mock("../../state/use-atom-command", () => ({
   },
 }));
 
-import { HomeListOptionsProvider, useHomeListOptions } from "./home-list-options";
+import {
+  HomeListOptionsProvider,
+  useHomeListOptions,
+  useSensoneoFilter,
+} from "./home-list-options";
 
 const ENVIRONMENT = "env-1" as EnvironmentId;
 const AVAILABLE = new Set([ENVIRONMENT]);
@@ -21,10 +25,13 @@ const AVAILABLE = new Set([ENVIRONMENT]);
 it("saves the scope from every update made in one event", async () => {
   harness.saved = [];
   let controls: ReturnType<typeof useHomeListOptions> | undefined;
+  let filter: ReturnType<typeof useSensoneoFilter> | undefined;
   function Probe() {
+    const category = useSensoneoFilter();
     const result = useHomeListOptions(AVAILABLE);
     useLayoutEffect(() => {
       controls = result;
+      filter = category;
     });
     return null;
   }
@@ -38,12 +45,17 @@ it("saves the scope from every update made in one event", async () => {
     ),
   );
   act(() => {
+    filter!.cycle();
     controls!.setSelectedEnvironmentId(ENVIRONMENT);
     controls!.setSelectedProjectKey("env-1:project-1");
   });
 
   expect(harness.saved.at(-1)).toEqual({
-    threadListFilters: { environmentId: ENVIRONMENT, projectKey: "env-1:project-1" },
+    threadListFilters: {
+      sensoneoFilter: "only",
+      environmentId: ENVIRONMENT,
+      projectKey: "env-1:project-1",
+    },
   });
   expect(controls!.options.selectedEnvironmentId).toBe(ENVIRONMENT);
   expect(controls!.options.selectedProjectKey).toBe("env-1:project-1");

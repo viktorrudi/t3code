@@ -317,6 +317,26 @@ const seedProject = (input: {
     }),
   );
 
+const seedThread = Effect.fn("Test.seedThread")(function* (
+  command: Extract<
+    Parameters<Orchestrator.OrchestratorV2["Service"]["dispatch"]>[0],
+    { type: "thread.create" }
+  >,
+) {
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  if (Option.isNone(yield* projects.get(command.projectId))) {
+    yield* seedProject({
+      projectId: command.projectId,
+      title: "Runtime fixture project",
+      workspaceRoot: command.worktreePath ?? process.cwd(),
+      defaultModelSelection: command.modelSelection,
+      createdAt: DateTime.formatIso(yield* DateTime.now),
+    });
+  }
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  return yield* orchestrator.dispatch(command);
+});
+
 const moveProject = (projectId: ProjectId, workspaceRoot: string, updatedAt: string) =>
   Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
     projects.apply({
@@ -1394,7 +1414,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const eventSink = yield* EventSink.EventSinkV2;
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const threadId = ThreadId.make(name);
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -1523,7 +1543,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => sessionSpy.mockRestore()));
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make("non-git-create"),
         createdBy: "user",
@@ -1722,7 +1742,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const eventSink = yield* EventSink.EventSinkV2;
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const threadId = ThreadId.make("runtime-rollback-readiness");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -1801,7 +1821,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           const path = yield* Path.Path.pipe(
             Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           );
-          yield* orchestrator.dispatch({
+          yield* seedThread({
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -1886,7 +1906,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const threadId = ThreadId.make("runtime-delivery-intent");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -2062,7 +2082,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const now = yield* DateTime.now;
       const startRun = Effect.fnUntraced(function* (threadId: ThreadId) {
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -2181,7 +2201,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const now = yield* DateTime.now;
       const delegate = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -2408,7 +2428,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make(`runtime-recovered-question-${trigger}-${scope}`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`runtime-recovered-question-create-${trigger}-${scope}`),
           createdBy: "user",
@@ -2583,7 +2603,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-async-question");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make("runtime-async-question-create"),
         createdBy: "user",
@@ -2732,7 +2752,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const providerSessionId = ProviderSessionId.make("runtime-lost-answer-session");
       const requestId = RuntimeRequestId.make("runtime-lost-answer-request");
       const nodeId = NodeId.make("runtime-lost-answer-node");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make("runtime-lost-answer-create"),
         createdBy: "user",
@@ -2861,7 +2881,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         const nodeId = NodeId.make(`${name}-node`);
         const itemId = TurnItemId.make(`${name}-item`);
         const now = yield* DateTime.now;
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${name}-create`),
           createdBy: "user",
@@ -3015,7 +3035,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         defaultModelSelection: modelSelection,
         createdAt: DateTime.formatIso(now),
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -3920,7 +3940,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-09-17T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4021,7 +4041,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-multiple-pull-requests");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4113,7 +4133,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("runtime-issue-links");
       const projectId = ProjectId.make("issue-link-project");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4195,7 +4215,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-pull-request-watch");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4314,7 +4334,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-pull-request-watch-until-merged");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4381,7 +4401,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make(`pr-watch-settle-${mode}`);
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4485,7 +4505,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("runtime-pull-request-watch-archive");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4560,7 +4580,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -4703,7 +4723,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -4808,7 +4828,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -4963,7 +4983,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -5088,7 +5108,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           ThreadId.make(`runtime-pull-request-watch-merged-unreadable-${name}-${which}`),
         ) as [ThreadId, ThreadId];
         for (const threadId of [merged, unsynced]) {
-          yield* orchestrator.dispatch({
+          yield* seedThread({
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -5190,7 +5210,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -5292,7 +5312,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -5408,7 +5428,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -5527,7 +5547,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -5654,7 +5674,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -5800,7 +5820,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -5933,7 +5953,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -6056,7 +6076,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -6163,7 +6183,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -6283,7 +6303,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -6410,7 +6430,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -6530,7 +6550,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -6638,7 +6658,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -6732,7 +6752,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("runtime-pull-request-watch-dismissed");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -6808,7 +6828,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -6913,7 +6933,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -7086,7 +7106,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
   const createWatchedThread = Effect.fnUntraced(function* (name: string, reopened = false) {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const threadId = ThreadId.make(`pr-wake-${name}`);
-    yield* orchestrator.dispatch({
+    yield* seedThread({
       type: "thread.create",
       createdBy: "user",
       creationSource: "web",
@@ -7447,7 +7467,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       });
       for (const number of [21, 22]) {
         const threadId = ThreadId.make(`runtime-pull-request-watch-pipeline-${number}`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -7533,7 +7553,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("runtime-layer-restart-continuation");
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -7655,7 +7675,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-restart-${status}-${kind}-source`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -7746,7 +7766,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("runtime-layer-active-settle-thread");
 
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -7816,7 +7836,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         threadId: ThreadId.make("linked-sending-agent"),
         title: "Linked sending agent",
       };
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -7876,7 +7896,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const projectId = ProjectId.make("runtime-layer-settle-after-run-project");
       const threadId = ThreadId.make("runtime-layer-settle-after-run-thread");
 
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -7913,7 +7933,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         commandId: CommandId.make("runtime-layer-settle-after-run-settle"),
         byOwnAgent: true,
       });
-      assert.deepEqual(result, { settlesWhenTurnEnds: true });
+      assert.isTrue("sequence" in result);
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).thread.queuedSettlement?.requestId,
+        CommandId.make("runtime-layer-settle-after-run-settle"),
+      );
       assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.settledOverride);
       const now = yield* DateTime.now;
       yield* eventSink.write({
@@ -7928,6 +7952,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             payload: { ...run, status: "completed", startedAt: now, completedAt: now },
           },
         ],
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.settle.queued",
+        commandId: CommandId.make("runtime-layer-settle-after-run-fulfill"),
+        threadId,
+        requestId: CommandId.make("runtime-layer-settle-after-run-settle"),
       });
       yield* Fiber.join(settled);
 
@@ -7944,7 +7974,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const projectId = ProjectId.make("runtime-layer-settle-then-watch-project");
       const threadId = ThreadId.make("runtime-layer-settle-then-watch-thread");
 
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -8017,7 +8047,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-settle-automatic-queued");
 
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -8191,7 +8221,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         defaultModelSelection: null,
         createdAt: "2026-09-07T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -8304,7 +8334,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-layer-archive-preparing-thread");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -8413,7 +8443,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-serialized-queue-thread-${automatic}`);
 
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -8613,7 +8643,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const threadId = ThreadId.make("runtime-layer-wake-work-start-thread");
       const messageId = (key: string) => MessageId.make(`runtime-layer-wake-work-start-${key}`);
 
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -8743,7 +8773,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const threadId = ThreadId.make(`work-clock-${origin}-${delivery}`);
         const originalMessageId = MessageId.make(`${threadId}-original`);
         const followUpMessageId = MessageId.make(`${threadId}-follow-up`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -8947,7 +8977,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-failed-queue-${failureClass}`);
 
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -9081,7 +9111,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -9354,7 +9384,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         model: "gpt-5.5",
         options: [{ id: "reasoningEffort", value: "high" }],
       };
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
@@ -9516,7 +9546,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-queue-limit-switch-${release}`);
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -9654,7 +9684,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const threadId = ThreadId.make(
           `runtime-layer-queue-current-conversation-${creationSource}-${currentSelection.instanceId}`,
         );
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -9768,7 +9798,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         );
         const taskId = NodeId.make(`${threadId}:task`);
         const completionMessageId = MessageId.make(`${threadId}:completion`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -9870,7 +9900,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-queued-agent-message-model-pick");
       const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
@@ -9950,7 +9980,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("runtime-layer-buffered-wake-behind-queued-pick");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
@@ -10015,7 +10045,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const threadId = ThreadId.make(`antigravity-goal-control-${control}`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -10057,7 +10087,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("runtime-layer-goal-pause-behind-queued-pick");
       const claudeSelection = { ...modelSelection, instanceId: claudeInstanceId };
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
@@ -10133,7 +10163,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           `runtime-layer-queued-scheduled-selection-${newerSelection.instanceId}-${"options" in newerSelection}`,
         );
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -10220,7 +10250,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const threadId = ThreadId.make("runtime-layer-queued-scheduled-pinned-selection");
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
         const pinnedSelection = { instanceId: modelSelection.instanceId, model: "gpt-5.5" };
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -10311,7 +10341,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const threadId = ThreadId.make("runtime-layer-fresh-scheduled-provider-thread");
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -10406,7 +10436,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threadId = ThreadId.make("runtime-layer-interrupted-queue");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -10460,7 +10490,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-continuation-before-queue");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -10571,7 +10601,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const threadId = ThreadId.make(`runtime-layer-send-after-run-end-${worktreeFailed}`);
         const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -10703,7 +10733,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make(`runtime-layer-continuation-start-retry-${stopped}`);
         const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -10888,7 +10918,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const threadId = ThreadId.make(`queue-hold-${trigger}-${started}`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -11075,7 +11105,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const outbox = yield* EffectOutbox.EffectOutboxV2;
         const parentThreadId = ThreadId.make(`delegate-resend-${trigger}`);
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -11189,7 +11219,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake");
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -11264,7 +11294,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake-after-failure");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -11420,7 +11450,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           effects.map((effect) => effect.request),
         );
 
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -11665,7 +11695,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`snooze-queued:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`create:${threadId}`),
           threadId,
@@ -11852,7 +11882,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const threadId = ThreadId.make(`snooze-wake:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`create:${threadId}`),
           threadId,
@@ -12781,7 +12811,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           defaultModelSelection: modelSelection,
           createdAt,
         });
-        yield* orchestrator.dispatch({
+        yield* seedThread({
           type: "thread.create",
           commandId: CommandId.make(`manual-resume:create:${reason}`),
           threadId,
@@ -12965,7 +12995,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         defaultModelSelection: modelSelection,
         createdAt: DateTime.formatIso(yield* DateTime.now),
       });
-      yield* orchestrator.dispatch({
+      yield* seedThread({
         type: "thread.create",
         commandId: CommandId.make(`recovery:create:${scenario}`),
         threadId,
@@ -13690,7 +13720,7 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
             model: "gpt-5.5",
           } satisfies ModelSelection;
 
-          yield* orchestrator.dispatch({
+          yield* seedThread({
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",

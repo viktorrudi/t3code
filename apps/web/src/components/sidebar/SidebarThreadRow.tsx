@@ -1,3 +1,6 @@
+import { ClockCheckIcon } from "lucide-react";
+import { threadNeedsQueuedSettlement } from "@t3tools/client-runtime/state/thread-settled";
+import { readEnvironmentSupportsQueuedSettlement } from "../../state/entities";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { useAtomMount } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -996,6 +999,15 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         addFolders: () => {},
       })
     : null;
+  const settleIsQueued = thread.queuedSettlement != null;
+  const settleWillQueue =
+    readEnvironmentSupportsQueuedSettlement(thread.environmentId) &&
+    threadNeedsQueuedSettlement(thread);
+  const settleActionLabel = settleIsQueued
+    ? gt("Cancel queued settle")
+    : settleWillQueue
+      ? gt("Queue settle")
+      : gt("Settle thread");
   const handleSettleClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1356,7 +1368,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       {ticketsLead ? (
         // Several tickets may overflow on a narrow sidebar; keep the PR chip visible.
         <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-          <span className="flex min-w-0 overflow-hidden">{issueBadge}</span>
+          {issueBadge !== null ? (
+            <span className="flex min-w-0 overflow-hidden">{issueBadge}</span>
+          ) : null}
           {ticketChips}
         </span>
       ) : null}
@@ -1373,6 +1387,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   );
   const titleLineIcons = (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-secondary-label">
+      {settleIsQueued ? (
+        <ClockCheckIcon role="img" aria-label={gt("Settle queued")} className="size-3.5 shrink-0" />
+      ) : null}
       {showsWorktree ? <ThreadWorktreeIndicator thread={checkoutThread} /> : null}
       {terminalStatusIcon}
       {diffCount}
@@ -1445,6 +1462,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {draftIndicator}
               {title}
               {multiline ? titleLineIcons : null}
+              {!multiline && settleIsQueued ? (
+                <ClockCheckIcon
+                  role="img"
+                  aria-label={gt("Settle queued")}
+                  className="size-3.5 shrink-0"
+                />
+              ) : null}
               {pinIndicator}
               {multiline ? null : terminalStatusIcon}
               {multiline ? null : issueBadge}
@@ -1563,7 +1587,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         render={
                           <button
                             type="button"
-                            aria-label={gt("Settle thread")}
+                            aria-label={settleActionLabel}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
                             className={cn(
@@ -1573,11 +1597,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           />
                         }
                       >
-                        <CheckIcon className="size-3" />
+                        {settleIsQueued || settleWillQueue ? (
+                          <ClockCheckIcon className="size-3" />
+                        ) : (
+                          <CheckIcon className="size-3" />
+                        )}
                       </TooltipTrigger>
-                      <TooltipPopup side="top">
-                        <T>Settle thread</T>
-                      </TooltipPopup>
+                      <TooltipPopup side="top">{settleActionLabel}</TooltipPopup>
                     </Tooltip>
                   )}
                   {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
@@ -1744,19 +1770,21 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                             render={
                               <button
                                 type="button"
-                                aria-label={gt("Settle thread")}
+                                aria-label={settleActionLabel}
                                 onClick={handleSettleClick}
                                 onPointerDown={handleActionPointerDown}
                                 className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
                               />
                             }
                           >
-                            <CheckIcon className="size-3.5" />
-                            <T>Settle</T>
+                            {settleIsQueued || settleWillQueue ? (
+                              <ClockCheckIcon className="size-3.5" />
+                            ) : (
+                              <CheckIcon className="size-3.5" />
+                            )}
+                            {settleIsQueued || settleWillQueue ? settleActionLabel : gt("Settle")}
                           </TooltipTrigger>
-                          <TooltipPopup>
-                            <T>Settle thread</T>
-                          </TooltipPopup>
+                          <TooltipPopup>{settleActionLabel}</TooltipPopup>
                         </Tooltip>
                       ) : null}
                     </span>

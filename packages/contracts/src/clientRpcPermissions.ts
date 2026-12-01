@@ -17,6 +17,8 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.serverRequestPreparedUpdate]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.serverCancelPreparedUpdate]: AuthEnvironmentMaintainScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
@@ -52,6 +54,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   // Naming a sidebar thread group runs a model on this environment's providers.
+  [WS_METHODS.sharedThreadGroupsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.sharedThreadGroupsEdit]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sharedThreadGroupsImport]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadGroupsGenerateTitle]: AuthOrchestrationOperateScope,
   // Changes the Jira issue with this environment's Jira credentials.
   [WS_METHODS.jiraTransitionIssue]: AuthOrchestrationOperateScope,

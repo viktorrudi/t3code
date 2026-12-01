@@ -1,3 +1,4 @@
+import * as PreparedUpdates from "../../../preparedUpdates/PreparedUpdates.ts";
 import { OrchestratorMcpFailure, type ServerSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -41,6 +42,32 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_environment_prepared_update: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      yield* access;
+      return yield* (yield* PreparedUpdates.PreparedUpdates).status.pipe(
+        Effect.mapError(unavailable),
+      );
+    }),
+  ),
+  t3_environment_prepared_update_request: McpToolAccess.writesEnvironment((input, check) =>
+    Effect.gen(function* () {
+      yield* check;
+      yield* access;
+      return yield* (yield* PreparedUpdates.PreparedUpdates)
+        .request(input)
+        .pipe(Effect.mapError(unavailable));
+    }),
+  ),
+  t3_environment_prepared_update_cancel: McpToolAccess.writesEnvironment((input, check) =>
+    Effect.gen(function* () {
+      yield* check;
+      yield* access;
+      return yield* (yield* PreparedUpdates.PreparedUpdates)
+        .cancel(input.operationId)
+        .pipe(Effect.mapError(unavailable));
+    }),
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

@@ -603,6 +603,7 @@ export function installFakeEnvironment(
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
+    readonly settings?: Partial<ServerConfig["settings"]>;
   },
 ): Disposable {
   threads = fixtures;
@@ -613,6 +614,15 @@ export function installFakeEnvironment(
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
+  if (options?.settings)
+    baseServerConfig = {
+      ...baseServerConfig,
+      settings: { ...baseServerConfig.settings, ...options.settings },
+      environment: {
+        ...baseServerConfig.environment,
+        capabilities: { ...baseServerConfig.environment.capabilities, sharedThreadGroups: true },
+      },
+    };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [

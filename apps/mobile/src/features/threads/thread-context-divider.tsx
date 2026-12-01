@@ -51,6 +51,7 @@ export function ThreadContextDivider(props: {
 }
 
 export interface ThreadStatusLineModel {
+  readonly iconBadge?: AppSymbolName;
   readonly key: string;
   readonly icon: AppSymbolName;
   readonly label: string;
@@ -74,7 +75,17 @@ export function ThreadStatusLine(props: {
   const { action } = line;
   const body = (
     <>
-      <SymbolView name={line.icon} size={13} tintColor={props.iconColor} type="monochrome" />
+      <View className="flex-row items-center gap-0.5">
+        <SymbolView name={line.icon} size={13} tintColor={props.iconColor} type="monochrome" />
+        {line.iconBadge ? (
+          <SymbolView
+            name={line.iconBadge}
+            size={9}
+            tintColor={props.iconColor}
+            type="monochrome"
+          />
+        ) : null}
+      </View>
       <Text className="shrink font-t3-medium text-xs text-foreground-muted" numberOfLines={1}>
         {line.label}
       </Text>

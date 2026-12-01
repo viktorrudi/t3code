@@ -1,3 +1,5 @@
+import { useSensoneoFilter } from "./home-list-options";
+import { sensoneoScopeRefs } from "./sensoneoScope";
 import { EnvironmentOverview } from "./EnvironmentOverview";
 import { useGT, useMessages } from "gt-react-native";
 
@@ -30,6 +32,7 @@ import {
 } from "react";
 import {
   Platform,
+  Text,
   ScrollView,
   useWindowDimensions,
   View,
@@ -93,7 +96,6 @@ import {
   type ThreadListV2ListItem,
 } from "../threads/threadListV2";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
-import { groupActiveThreadRows } from "../threads/threadGroups";
 import { useThreadGroups } from "../threads/useThreadGroups";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
@@ -348,6 +350,7 @@ export function HomeScreen(props: HomeScreenProps) {
     return map;
   })();
 
+  const { mode: sensoneoFilter } = useSensoneoFilter();
   const v2ProjectScopeKey = props.selectedProjectKey;
   // An archived project's filter reads as all projects, matching the filter menu.
   const v2ScopedProjectGroup = findHomeProjectScope(
@@ -420,16 +423,23 @@ export function HomeScreen(props: HomeScreenProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const threadGroups = useThreadGroups();
   const {
     layout: threadListV2Layout,
     items: ungroupedThreadListItems,
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
+    groups: threadGroups.groups,
+    connectedEnvironmentIds: searchEnvironmentIds,
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
-    projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
+    projectRefs: sensoneoScopeRefs(
+      props.projects,
+      sensoneoFilter,
+      v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
+    ),
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
@@ -447,10 +457,8 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded,
     selectedThreadKey,
   });
-  const threadGroups = useThreadGroups();
-  const threadListV2Items = props.searchQuery.trim()
-    ? ungroupedThreadListItems
-    : groupActiveThreadRows(ungroupedThreadListItems, threadGroups.groups);
+
+  const threadListV2Items = ungroupedThreadListItems;
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
   const { onSelectThread } = props;
@@ -478,6 +486,8 @@ export function HomeScreen(props: HomeScreenProps) {
         <ThreadListV2GroupHeader
           pane={sidebarSurface ? "sidebar" : "screen"}
           group={item.group}
+          status={item.status}
+          editable={threadGroups.editable}
           count={item.count}
           onToggle={() => threadGroups.toggle(item.group.id)}
           onRename={() => threadGroups.rename(item.group)}
@@ -610,7 +620,7 @@ export function HomeScreen(props: HomeScreenProps) {
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
         threadGroups={
-          item.item.variant === "card" && !item.item.pinned && threadGroups.loaded
+          item.item.variant === "card" && !item.item.pinned && threadGroups.editable
             ? threadGroups.groups
             : undefined
         }
@@ -642,7 +652,7 @@ export function HomeScreen(props: HomeScreenProps) {
     searchQuery: props.searchQuery,
     selectedThreadKey,
     threadSearchMatchByKey,
-    threadGroups: threadGroups.loaded ? threadGroups.groups : undefined,
+    threadGroups: threadGroups.editable ? threadGroups.groups : undefined,
     workingShelfEnabled,
   };
 
@@ -716,6 +726,11 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      {threadGroups.notice ? (
+        <Text accessibilityRole="text" className="px-3 py-1 text-xs text-foreground-muted">
+          {threadGroups.notice}
+        </Text>
+      ) : null}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}

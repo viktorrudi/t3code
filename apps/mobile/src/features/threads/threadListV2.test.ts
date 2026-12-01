@@ -387,7 +387,7 @@ describe("getThreadListV2OrderedSection", () => {
 });
 
 describe("buildThreadListV2Items", () => {
-  it("collapses grouped inbox rows without hiding pins, other environments or shelves", () => {
+  it("keeps pinned and settled children inside one collapsed group without hiding other environments", () => {
     const pinned = makeThread({ id: ThreadId.make("pin"), title: "Pinned", pinnedAt: NOW });
     const grouped = makeThread({ id: ThreadId.make("grouped"), title: "Grouped" });
     const other = { ...grouped, environmentId: EnvironmentId.make("other") };
@@ -420,15 +420,106 @@ describe("buildThreadListV2Items", () => {
     ];
     const shown = groupActiveThreadRows(rows, groups);
     expect(shown.map((row) => row.key)).toEqual([
-      `v2-thread:${member(pinned)}`,
       "v2-thread-group:local",
       `v2-thread:${member(other)}`,
       "v2-settled-shelf",
-      `v2-thread:${member(settled)}`,
     ]);
-    expect(groupActiveThreadRows(rows, moveThreadToGroup(groups, member(grouped), null))).toBe(
-      rows,
+    expect(
+      groupActiveThreadRows(rows, moveThreadToGroup(groups, member(grouped), null)).filter(
+        (row) => row.type === "v2-thread-group",
+      ),
+    ).toHaveLength(1);
+  });
+  it("moves an indivisible mixed group into the lower Working shelf before collapsing rows", () => {
+    const running = makeThread({
+      id: ThreadId.make("running-member"),
+      title: "Running",
+      pinnedAt: NOW,
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: NOW,
+      },
+    });
+    const waiting = makeThread({
+      id: ThreadId.make("waiting-member"),
+      title: "Waiting",
+      hasPendingUserInput: true,
+    });
+    const ordinary = makeThread({ id: ThreadId.make("ordinary"), title: "Ordinary" });
+    const buildRows = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+      buildThreadListV2ListItems({
+        items: buildThreadListV2Items({ threads, environmentId: null, searchQuery: "", now: NOW })
+          .items,
+        pendingTasks: [],
+      });
+    const groups = [
+      {
+        id: "mixed",
+        title: "Mixed",
+        collapsed: false,
+        members: [`${environmentId}:${running.id}`, `${environmentId}:${waiting.id}`],
+      },
+    ];
+    const options = {
+      members: buildRows([running, waiting]),
+      workingShelfEnabled: true,
+      workingShelfExpanded: true,
+      connectedEnvironmentIds: new Set([environmentId]),
+      disabled: false,
+    };
+    const rows = groupActiveThreadRows(buildRows([ordinary]), groups, options);
+    expect(rows.map((row) => row.key)).toEqual([
+      `v2-thread:${environmentId}:${ordinary.id}`,
+      "v2-working-shelf",
+      "v2-thread-group:mixed",
+      `v2-thread:${environmentId}:${running.id}`,
+      `v2-thread:${environmentId}:${waiting.id}`,
+    ]);
+    expect(rows.find((row) => row.type === "v2-thread-group")).toMatchObject({ status: "input" });
+    expect(rows.find((row) => row.type === "v2-working-shelf")).toMatchObject({ count: 1 });
+    const selected = groupActiveThreadRows(buildRows([ordinary]), groups, {
+      ...options,
+      workingShelfExpanded: false,
+      selectedThreadKey: `${environmentId}:${waiting.id}`,
+    });
+    expect(selected.map((row) => row.key)).toEqual([
+      `v2-thread:${environmentId}:${ordinary.id}`,
+      "v2-working-shelf",
+      "v2-thread-group:mixed",
+      `v2-thread:${environmentId}:${waiting.id}`,
+    ]);
+    expect(selected.find((row) => row.type === "v2-working-shelf")).toMatchObject({ count: 1 });
+    const collapsed = groupActiveThreadRows(
+      buildRows([ordinary]),
+      [{ ...groups[0]!, collapsed: true }],
+      { ...options, selectedThreadKey: `${environmentId}:${waiting.id}` },
     );
+    expect(
+      collapsed.filter((row) => row.type === "v2-thread").map((row) => row.item.thread.id),
+    ).toEqual([ordinary.id, waiting.id]);
+    expect(rows.filter((row) => row.type === "v2-thread")).toHaveLength(3);
+    expect(
+      groupActiveThreadRows(buildRows([ordinary]), groups, {
+        ...options,
+        workingShelfExpanded: false,
+      }).map((row) => row.key),
+    ).toEqual([`v2-thread:${environmentId}:${ordinary.id}`, "v2-working-shelf"]);
+    const offline = groupActiveThreadRows(buildRows([ordinary]), groups, {
+      ...options,
+      connectedEnvironmentIds: new Set(),
+    });
+    expect(offline[0]).toMatchObject({ type: "v2-thread-group", status: "unavailable" });
+    expect(offline.some((row) => row.type === "v2-working-shelf")).toBe(false);
+    const filtered = groupActiveThreadRows(buildRows([ordinary]), groups, {
+      ...options,
+      members: buildRows([waiting]),
+    });
+    expect(filtered[0]).toMatchObject({ type: "v2-thread-group", count: 1, status: "input" });
+    expect(filtered.some((row) => row.type === "v2-working-shelf")).toBe(false);
   });
   it("hides snoozed threads and counts them — visibility parity with web", () => {
     const layout = buildThreadListV2Items({

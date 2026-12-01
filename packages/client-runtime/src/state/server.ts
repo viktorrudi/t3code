@@ -1728,6 +1728,20 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:update-provider",
       tag: WS_METHODS.serverUpdateProvider,
     }),
+    preparedUpdateStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:prepared-update-status",
+      tag: WS_METHODS.serverPreparedUpdateStatus,
+      staleTimeMs: 2_000,
+      refreshIntervalMs: 5_000,
+    }),
+    requestPreparedUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:request-prepared-update",
+      tag: WS_METHODS.serverRequestPreparedUpdate,
+    }),
+    cancelPreparedUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cancel-prepared-update",
+      tag: WS_METHODS.serverCancelPreparedUpdate,
+    }),
     updateServer,
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:stage-update",

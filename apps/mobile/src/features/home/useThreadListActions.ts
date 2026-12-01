@@ -3,7 +3,10 @@ import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  threadNeedsQueuedSettlement,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
@@ -348,7 +351,24 @@ export function useThreadListActions(): {
         }
       },
     });
+  const queueSettlementMutation = useAtomCommand(threadEnvironment.queueSettlement, {
+    reportFailure: false,
+  });
   const settleThread = async (thread: EnvironmentThreadShell) => {
+    if (
+      appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)?.environment
+        .capabilities.threadQueuedSettlement === true &&
+      (thread.queuedSettlement != null || threadNeedsQueuedSettlement(thread))
+    ) {
+      if (!checkThreadOperationPermission(thread, m(msg("Could not queue settle")))) return false;
+      const result = await queueSettlementMutation({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, queued: thread.queuedSettlement == null },
+      });
+      if (result._tag !== "Success")
+        Dialog.alert(m(msg("Could not queue settle")), m(msg("Try again.")));
+      return result._tag === "Success";
+    }
     const key = scopedThreadKey(thread.environmentId, thread.id);
     const plan = ThreadUndo.planThreadUndo("settle", thread);
     let claim: ReturnType<typeof ThreadUndo.begin> | undefined;

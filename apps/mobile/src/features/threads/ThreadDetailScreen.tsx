@@ -561,6 +561,9 @@ function ThreadDetailBody(
     reportFailure: false,
   });
   const unsnoozeThread = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
+  const queueSettlement = useAtomCommand(threadEnvironment.queueSettlement, {
+    reportFailure: false,
+  });
   const unsettleThread = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
   const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
@@ -660,7 +663,9 @@ function ThreadDetailBody(
     lastVisitedAt: props.selectedThread.lastVisitedAt,
     latestRunCompletedAt: props.selectedThread.latestRun?.completedAt ?? null,
   });
-  const runStatusAction = async (action: "stop" | "wake" | "unsettle" | "dismiss") => {
+  const runStatusAction = async (
+    action: "stop" | "wake" | "unsettle" | "dismiss" | "cancel-settle",
+  ) => {
     if (statusPending || !props.canOperateThread) return;
     const request: BackgroundWorkStopRequest = {
       threadKey: selectedThreadKey,
@@ -682,28 +687,30 @@ function ThreadDetailBody(
       snoozedUntil !== null &&
       Date.parse(snoozedUntil) === Date.parse(recovery.resetAt);
     const result =
-      action === "stop"
-        ? await interruptThreadTurn(target)
-        : action === "wake"
-          ? recoveryOwnsSnooze
-            ? await updateMetadata({
-                ...target,
-                input: {
-                  ...target.input,
-                  limitRecovery: {
-                    runId: recovery.runId,
-                    resetAt: recovery.resetAt,
-                    snooze: false,
+      action === "cancel-settle"
+        ? await queueSettlement({ ...target, input: { ...target.input, queued: false } })
+        : action === "stop"
+          ? await interruptThreadTurn(target)
+          : action === "wake"
+            ? recoveryOwnsSnooze
+              ? await updateMetadata({
+                  ...target,
+                  input: {
+                    ...target.input,
+                    limitRecovery: {
+                      runId: recovery.runId,
+                      resetAt: recovery.resetAt,
+                      snooze: false,
+                    },
                   },
-                },
-              })
-            : await unsnoozeThread({ ...target, input: { ...target.input, reason: "user" } })
-          : action === "unsettle"
-            ? await unsettleThread({ ...target, input: { ...target.input, reason: "user" } })
-            : await visitThread({
-                ...target,
-                input: { ...target.input, visitedAt: wokeAt ?? lifecycleNow },
-              });
+                })
+              : await unsnoozeThread({ ...target, input: { ...target.input, reason: "user" } })
+            : action === "unsettle"
+              ? await unsettleThread({ ...target, input: { ...target.input, reason: "user" } })
+              : await visitThread({
+                  ...target,
+                  input: { ...target.input, visitedAt: wokeAt ?? lifecycleNow },
+                });
     props.setStatusRequests((current) =>
       current[request.threadKey] !== request
         ? current
@@ -774,6 +781,19 @@ function ThreadDetailBody(
     };
   })();
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
+    if (contentPresentationKind === "ready" && props.selectedThread.queuedSettlement != null)
+      return {
+        key: "lifecycle",
+        icon: "checkmark.circle",
+        iconBadge: "clock",
+        label: gt("Settle queued"),
+        action: {
+          label: gt("Cancel queued settle"),
+          accessibilityLabel: gt("Cancel queued settle"),
+          disabled: !props.canOperateThread || statusPending,
+          onPress: () => void runStatusAction("cancel-settle"),
+        },
+      };
     if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
     const actionLabel = lifecycleSnoozed
       ? gt("Wake now")

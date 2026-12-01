@@ -1,10 +1,38 @@
 // @effect-diagnostics globalDate:off -- UI snooze presets use local calendar boundaries and Intl labels.
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@t3tools/contracts/settings";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+
+export function threadNeedsQueuedSettlement(
+  thread: Pick<
+    EnvironmentThreadShell,
+    | "runtime"
+    | "latestRun"
+    | "pendingBackgroundTasks"
+    | "hasPendingApprovals"
+    | "hasPendingUserInput"
+    | "pendingSubagentRequest"
+    | "pendingGuestMessageCount"
+  >,
+): boolean {
+  return (
+    ["preparing", "queued", "starting", "running", "waiting"].includes(
+      thread.runtime?.status ?? "",
+    ) ||
+    ["preparing", "queued", "starting", "running", "waiting"].includes(
+      thread.latestRun?.status ?? "",
+    ) ||
+    thread.hasPendingApprovals ||
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest != null ||
+    (thread.pendingGuestMessageCount ?? 0) > 0 ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+  );
+}
 
 interface SettlementRunLike {
   readonly turnId?: unknown;

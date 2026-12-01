@@ -584,6 +584,17 @@ export const settleThread = Effect.fn("EnvironmentCommands.settleThread")(functi
   return yield* simpleThreadCommand("thread.settle", input);
 });
 
+export const queueThreadSettlement = Effect.fn("EnvironmentCommands.queueThreadSettlement")(
+  function* (input: ThreadCommandInput & { readonly queued: boolean }) {
+    return yield* dispatch({
+      type: "thread.settle.queue",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      queued: input.queued,
+    });
+  },
+);
+
 export const pinThread = Effect.fn("EnvironmentCommands.pinThread")(function* (
   input: PinThreadInput,
 ) {

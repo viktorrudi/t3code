@@ -1,3 +1,6 @@
+import type { ThreadGroupStatus } from "@t3tools/client-runtime/state/thread-group-status";
+import { useEnvironmentServerConfig } from "../../state/entities";
+import { threadNeedsQueuedSettlement } from "@t3tools/client-runtime/state/thread-settled";
 import { ThreadTicketChips } from "./ThreadTicketChips";
 import * as Schema from "effect/Schema";
 import {
@@ -247,6 +250,7 @@ const LEGACY_MENU_ACTIONS: MenuAction[] = [
 
 function ThreadListV2Section(props: {
   readonly label: string;
+  readonly accessory?: React.ReactNode;
   readonly pane?: "screen" | "sidebar";
   readonly tone?: "default" | "snoozed";
   readonly disclosure?: {
@@ -284,6 +288,7 @@ function ThreadListV2Section(props: {
           snoozed ? "bg-primary/20" : sidebarPane ? "bg-drawer-border" : "bg-border",
         )}
       />
+      {props.accessory}
       {props.disclosure ? (
         <SymbolView
           name="chevron.down"
@@ -325,6 +330,8 @@ function ThreadListV2Section(props: {
 
 export function ThreadListV2GroupHeader(props: {
   readonly group: ThreadGroup;
+  readonly status?: ThreadGroupStatus;
+  readonly editable?: boolean;
   readonly count: number;
   readonly pane: "screen" | "sidebar";
   readonly onToggle: () => void;
@@ -332,12 +339,35 @@ export function ThreadListV2GroupHeader(props: {
   readonly onUngroup: () => void;
 }) {
   const gt = useGT();
-  const label = `${props.group.title} · ${props.count}`;
+  const label = props.group.title;
+  const status = props.status ?? "ready";
+  const statusLabel =
+    status === "unavailable"
+      ? {
+          label: gt("Unavailable"),
+          icon: "wifi.slash" as const,
+          iconTintClassName: "accent-icon-muted",
+        }
+      : (STATUS_LABEL_BY_STATUS[status] ?? DONE_STATUS_LABEL);
   return (
     <View className="flex-row items-center">
       <View className="min-w-0 flex-1">
         <ThreadListV2Section
           label={label}
+          accessory={
+            <View
+              accessibilityLabel={
+                statusLabel.label ?? (status === "working" ? gt("Working") : gt("Waiting"))
+              }
+              accessibilityRole="image"
+            >
+              <SymbolView
+                name={statusLabel.icon}
+                size={14}
+                tintColorClassName={statusLabel.iconTintClassName}
+              />
+            </View>
+          }
           pane={props.pane}
           disclosure={{
             expanded: !props.group.collapsed,
@@ -347,22 +377,24 @@ export function ThreadListV2GroupHeader(props: {
           }}
         />
       </View>
-      <Menu
-        accessibilityLabel={gt("Group actions")}
-        accessibilityRole="button"
-        actions={[
-          { id: "rename", title: gt("Rename group"), image: "pencil" },
-          { id: "ungroup", title: gt("Ungroup"), image: "square.stack" },
-        ]}
-        onPressAction={({ nativeEvent }) => {
-          if (nativeEvent.event === "rename") props.onRename();
-          if (nativeEvent.event === "ungroup") props.onUngroup();
-        }}
-      >
-        <View className="h-11 w-11 items-center justify-center">
-          <SymbolView name="ellipsis" size={16} tintColorClassName="accent-icon-muted" />
-        </View>
-      </Menu>
+      {props.editable !== false ? (
+        <Menu
+          accessibilityLabel={gt("Group actions")}
+          accessibilityRole="button"
+          actions={[
+            { id: "rename", title: gt("Rename group"), image: "pencil" },
+            { id: "ungroup", title: gt("Ungroup"), image: "square.stack" },
+          ]}
+          onPressAction={({ nativeEvent }) => {
+            if (nativeEvent.event === "rename") props.onRename();
+            if (nativeEvent.event === "ungroup") props.onUngroup();
+          }}
+        >
+          <View className="h-11 w-11 items-center justify-center">
+            <SymbolView name="ellipsis" size={16} tintColorClassName="accent-icon-muted" />
+          </View>
+        </Menu>
+      ) : null}
     </View>
   );
 }
@@ -1006,6 +1038,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     () => onRegenerateThreadTitle(thread),
     [onRegenerateThreadTitle, thread],
   );
+  const queuedSettlementSupported =
+    useEnvironmentServerConfig(thread.environmentId)?.environment.capabilities
+      .threadQueuedSettlement === true;
+  const settleLabel =
+    thread.queuedSettlement != null
+      ? gt("Cancel queued settle")
+      : queuedSettlementSupported && threadNeedsQueuedSettlement(thread)
+        ? gt("Queue settle")
+        : gt("Settle", { $context: "verb, thread action" });
   const handleSettle = useCallback(() => onSettleThread(thread), [onSettleThread, thread]);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
   // Recycling changes identity without remounting; clear local UI directly because equality may skip the render closure.
@@ -1207,7 +1248,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   );
   const menuActions = useMemo<MenuAction[]>(() => {
     const nested = Platform.OS === "ios";
-    const localized = (action: MenuAction): MenuAction => ({ ...action, title: m(action.title) });
+    const localized = (action: MenuAction): MenuAction => ({
+      ...action,
+      title: action.id === "settle" ? settleLabel : m(action.title),
+    });
     const direct: MenuAction[] = [
       ...(thread.branch
         ? [
@@ -1302,6 +1346,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       m,
     );
   }, [
+    settleLabel,
     autoSettleMenuItems,
     canShareWithGuest,
     canUnsettle,
@@ -1479,9 +1524,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           onPress: handleUnsettle,
         }
       : {
-          accessibilityLabel: gt("Settle {title}", { title: thread.title }),
+          accessibilityLabel: `${settleLabel}: ${thread.title}`,
           icon: "checkmark" as const,
-          label: gt("Settle", { $context: "verb, thread action" }),
+          label: settleLabel,
           swipeHint: gt("Opens the thread. Swipe left to settle."),
           swipeSnoozeHint: gt("Opens the thread. Swipe left for settle and snooze actions."),
           onPress: handleSettle,
@@ -1494,6 +1539,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     handleUnsnooze,
     swipeActions.primary,
     thread.title,
+    settleLabel,
   ]);
   const secondaryAction = useMemo(
     () =>
@@ -1558,6 +1604,24 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           {thread.title}
         </Text>
         <View className="flex-row items-center gap-1.5" style={{ minHeight: titleLineHeight }}>
+          {thread.queuedSettlement != null ? (
+            <View
+              accessibilityRole="image"
+              accessibilityLabel={gt("Settle queued")}
+              className="flex-row items-center gap-0.5"
+            >
+              <SymbolView
+                name="checkmark.circle"
+                size={12}
+                tintColorClassName={rowAppearance.mutedIconTintClassName}
+              />
+              <SymbolView
+                name="clock"
+                size={9}
+                tintColorClassName={rowAppearance.mutedIconTintClassName}
+              />
+            </View>
+          ) : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           {snoozedRow && thread.snoozeCondition != null ? (
             <SymbolView

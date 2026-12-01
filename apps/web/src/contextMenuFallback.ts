@@ -22,6 +22,11 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "circle", attrs: { cx: "12", cy: "12", r: "10" } },
     { tag: "path", attrs: { d: "m9 12 2 2 4-4" } },
   ],
+  "clock-check": [
+    { tag: "path", attrs: { d: "M12 6v6l4 2" } },
+    { tag: "path", attrs: { d: "M22 12a10 10 0 1 0-11 9.95" } },
+    { tag: "path", attrs: { d: "m22 16-5.5 5.5L14 19" } },
+  ],
   clock: [
     { tag: "path", attrs: { d: "M12 6v6l4 2" } },
     { tag: "circle", attrs: { cx: "12", cy: "12", r: "10" } },

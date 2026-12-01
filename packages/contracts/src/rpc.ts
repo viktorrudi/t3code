@@ -1,4 +1,11 @@
 import {
+  PreparedUpdateStatus,
+  PreparedUpdateOperation,
+  PreparedUpdateRequest,
+  PreparedUpdateCancel,
+  PreparedUpdateError,
+} from "./preparedUpdates.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -116,6 +123,11 @@ import {
   ThreadGroupTitleError,
   ThreadGroupTitleInput,
   ThreadGroupTitleResult,
+  SharedThreadGroupsSnapshot,
+  SharedThreadGroupsEditInput,
+  SharedThreadGroupsImportInput,
+  SharedThreadGroupsImportResult,
+  SharedThreadGroupsError,
 } from "./threadGroups.ts";
 import {
   AssetAccessError,
@@ -474,6 +486,9 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
+  sharedThreadGroupsSubscribe: "threadGroups.subscribe",
+  sharedThreadGroupsEdit: "threadGroups.edit",
+  sharedThreadGroupsImport: "threadGroups.import",
   threadGroupsGenerateTitle: "threadGroups.generateTitle",
   threadTicketsSetLink: "threadTickets.setLink",
   threadTicketsSubscribe: "threadTickets.subscribe",
@@ -559,6 +574,9 @@ export const WS_METHODS = {
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
   serverUpdateProvider: "server.updateProvider",
+  serverPreparedUpdateStatus: "server.preparedUpdateStatus",
+  serverRequestPreparedUpdate: "server.requestPreparedUpdate",
+  serverCancelPreparedUpdate: "server.cancelPreparedUpdate",
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
@@ -862,6 +880,22 @@ const WsServerGetNpmReleaseRpc = Rpc.make(WS_METHODS.serverGetNpmRelease, {
   payload: ServerNpmReleaseInput,
   success: Schema.NullOr(ServerNpmRelease),
   error: Schema.Union([ServerNpmReleaseError, EnvironmentAuthorizationError]),
+});
+
+const WsPreparedUpdateStatusRpc = Rpc.make(WS_METHODS.serverPreparedUpdateStatus, {
+  payload: Schema.Struct({}),
+  success: PreparedUpdateStatus,
+  error: Schema.Union([PreparedUpdateError, EnvironmentAuthorizationError]),
+});
+const WsRequestPreparedUpdateRpc = Rpc.make(WS_METHODS.serverRequestPreparedUpdate, {
+  payload: PreparedUpdateRequest,
+  success: PreparedUpdateOperation,
+  error: Schema.Union([PreparedUpdateError, EnvironmentAuthorizationError]),
+});
+const WsCancelPreparedUpdateRpc = Rpc.make(WS_METHODS.serverCancelPreparedUpdate, {
+  payload: PreparedUpdateCancel,
+  success: PreparedUpdateOperation,
+  error: Schema.Union([PreparedUpdateError, EnvironmentAuthorizationError]),
 });
 
 const WsServerUpdateServerRpc = Rpc.make(WS_METHODS.serverUpdateServer, {
@@ -1633,6 +1667,23 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   ]),
 });
 
+const WsSharedThreadGroupsSubscribeRpc = Rpc.make(WS_METHODS.sharedThreadGroupsSubscribe, {
+  payload: Schema.Struct({}),
+  success: SharedThreadGroupsSnapshot,
+  error: Schema.Union([SharedThreadGroupsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsSharedThreadGroupsEditRpc = Rpc.make(WS_METHODS.sharedThreadGroupsEdit, {
+  payload: SharedThreadGroupsEditInput,
+  success: SharedThreadGroupsSnapshot,
+  error: Schema.Union([SharedThreadGroupsError, EnvironmentAuthorizationError]),
+});
+const WsSharedThreadGroupsImportRpc = Rpc.make(WS_METHODS.sharedThreadGroupsImport, {
+  payload: SharedThreadGroupsImportInput,
+  success: SharedThreadGroupsImportResult,
+  error: Schema.Union([SharedThreadGroupsError, EnvironmentAuthorizationError]),
+});
+
 const WsThreadGroupsGenerateTitleRpc = Rpc.make(WS_METHODS.threadGroupsGenerateTitle, {
   payload: ThreadGroupTitleInput,
   success: ThreadGroupTitleResult,
@@ -2355,6 +2406,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderInstallCancelRpc,
   WsProviderInstallSubscribeRpc,
   WsProviderInstallRemoveRpc,
+  WsPreparedUpdateStatusRpc,
+  WsRequestPreparedUpdateRpc,
+  WsCancelPreparedUpdateRpc,
   WsServerUpdateServerRpc,
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,
@@ -2471,6 +2525,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
+  WsSharedThreadGroupsSubscribeRpc,
+  WsSharedThreadGroupsEditRpc,
+  WsSharedThreadGroupsImportRpc,
   WsThreadGroupsGenerateTitleRpc,
   WsThreadTicketsSetLinkRpc,
   WsThreadTicketsSubscribeRpc,

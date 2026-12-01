@@ -26,6 +26,7 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   serverConfig: { shellThreadFamilies: false },
   familyLookupFails: false,
+  queuedSettlementSupported: false,
   scopes: new Map<string, Set<string>>(),
   threads: [] as {
     environmentId: EnvironmentId;
@@ -41,6 +42,7 @@ const state = vi.hoisted(() => ({
     };
     session: { status: "ready" | "stopped" } | null;
     latestTurn: null;
+    runtime?: { status: "running" };
   }[],
   familyThreads: [] as {
     id: ThreadId;
@@ -117,6 +119,7 @@ vi.mock("../state/threads", () => ({
       "unarchive",
       "delete",
       "settle",
+      "queueSettlement",
       "unsettle",
       "pin",
       "unpin",
@@ -132,6 +135,7 @@ vi.mock("../state/vcs", () => ({
 }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
+  readEnvironmentSupportsQueuedSettlement: () => state.queuedSettlementSupported,
   readThreadShell: (ref: ScopedThreadRef) =>
     state.threads.find(
       (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
@@ -237,6 +241,14 @@ const operations = [
     run: (actions: ThreadActions, ref: ScopedThreadRef) => actions.settleThread(ref),
   },
   {
+    name: "queueSettlement",
+    run: (actions: ThreadActions, ref: ScopedThreadRef) => {
+      state.queuedSettlementSupported = true;
+      state.threads[0]!.runtime = { status: "running" };
+      return actions.settleThread(ref);
+    },
+  },
+  {
     name: "unsettle",
     run: (actions: ThreadActions, ref: ScopedThreadRef) => actions.unsettleThread(ref),
   },
@@ -263,6 +275,7 @@ const operations = [
 beforeEach(() => {
   state.serverConfig.shellThreadFamilies = false;
   state.familyLookupFails = false;
+  state.queuedSettlementSupported = false;
   state.familyThreads = [];
   state.scopes = new Map([
     [primary, new Set([AuthOrchestrationOperateScope])],

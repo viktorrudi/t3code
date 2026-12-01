@@ -1,3 +1,4 @@
+import { PreparedUpdateAction } from "./PreparedUpdateAction";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
@@ -197,7 +198,12 @@ export async function installLocalUpdate(
 }
 
 export function SidebarUpdatePill() {
-  return <SidebarUpdateControl />;
+  return (
+    <>
+      <PreparedUpdateAction />
+      <SidebarUpdateControl />
+    </>
+  );
 }
 
 function SidebarUpdateControl() {

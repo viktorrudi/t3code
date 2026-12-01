@@ -105,6 +105,8 @@ export interface ThreadActionMenuState {
   } | null;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
+  readonly settleQueued?: boolean;
+  readonly canQueueSettle?: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
@@ -174,7 +176,15 @@ export function buildThreadActionMenuItems(
                 label: resolve(msg("Un-settle thread")),
                 icon: "circle-check",
               }
-            : { id: "settle" as const, label: resolve(msg("Settle thread")), icon: "circle-check" },
+            : {
+                id: "settle" as const,
+                label: state.settleQueued
+                  ? resolve(msg("Cancel queued settle"))
+                  : state.canQueueSettle
+                    ? resolve(msg("Queue settle"))
+                    : resolve(msg("Settle thread")),
+                icon: state.settleQueued || state.canQueueSettle ? "clock-check" : "circle-check",
+              },
         ]
       : []),
     ...(state.supports.snooze

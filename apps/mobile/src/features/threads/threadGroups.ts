@@ -1,3 +1,5 @@
+import { threadGroupPresentation } from "@t3tools/client-runtime/state/thread-group-status";
+import type { EnvironmentId } from "@t3tools/contracts";
 import type { ThreadGroup } from "../../persistence/mobile-preferences";
 import {
   withThreadListV2Dividers,
@@ -28,74 +30,94 @@ export function moveThreadToGroup(
 export function groupActiveThreadRows(
   rows: ReadonlyArray<ThreadListV2ListItem>,
   groups: ReadonlyArray<ThreadGroup>,
+  options?: {
+    readonly members: ReadonlyArray<ThreadListV2ListItem>;
+    readonly workingShelfEnabled: boolean;
+    readonly workingShelfExpanded: boolean;
+    readonly connectedEnvironmentIds: ReadonlySet<EnvironmentId>;
+    readonly disabled: boolean;
+    readonly selectedThreadKey?: string | null;
+  },
 ): ReadonlyArray<ThreadListV2ListItem> {
-  if (groups.length === 0 || rows.length === 0) return rows;
-  const byThread = new Map<string, ThreadGroup>();
+  if (groups.length === 0) return rows;
+  const memberRows = (options?.members ?? rows).filter(
+    (row): row is ThreadListV2ThreadListItem => row.type === "v2-thread",
+  );
+  const byKey = new Map(
+    memberRows.map((row) => [`${row.item.thread.environmentId}:${row.item.thread.id}`, row]),
+  );
+  const used = new Set<string>();
+  const normal: ThreadListV2ListItem[] = [];
+  const working: ThreadListV2ListItem[] = [];
+  let workingCount = 0;
   for (const group of groups) {
-    for (const key of group.members) {
-      if (!byThread.has(key)) byThread.set(key, group);
+    const present = group.members.flatMap((key) => {
+      const row = byKey.get(key);
+      if (!row || used.has(key)) return [];
+      used.add(key);
+      return [{ ...row, canMoveUp: false, canMoveDown: false }];
+    });
+    if (!present.length) continue;
+    const connected =
+      options?.connectedEnvironmentIds ??
+      new Set(present.map((row) => row.item.thread.environmentId));
+    const presentation = threadGroupPresentation(
+      present.map((row) => row.item.thread),
+      connected,
+    );
+    const inWorking = options?.workingShelfEnabled === true && presentation.working;
+    if (inWorking) workingCount += presentation.workingCount;
+    const listed =
+      group.collapsed || (inWorking && !options?.workingShelfExpanded)
+        ? present.filter(
+            (row) =>
+              `${row.item.thread.environmentId}:${row.item.thread.id}` ===
+              options?.selectedThreadKey,
+          )
+        : present;
+    if (inWorking && !options?.workingShelfExpanded && listed.length === 0) continue;
+    const block: ThreadListV2ListItem[] = [
+      {
+        type: "v2-thread-group",
+        key: `v2-thread-group:${group.id}`,
+        group,
+        count: present.length,
+        status: presentation.status,
+      },
+      ...listed,
+    ];
+    (inWorking ? working : normal).push(...block);
+  }
+  const result = rows.filter(
+    (row) =>
+      row.type !== "v2-thread" ||
+      !used.has(`${row.item.thread.environmentId}:${row.item.thread.id}`),
+  );
+  result.unshift(...normal);
+  if (workingCount > 0) {
+    const header = result.findIndex((row) => row.type === "v2-working-shelf");
+    if (header >= 0) {
+      const current = result[header];
+      if (current?.type === "v2-working-shelf")
+        result[header] = { ...current, count: current.count + workingCount };
+      result.splice(header + 1, 0, ...working);
+    } else {
+      const nextShelf = result.findIndex(
+        (row) => row.type === "v2-snoozed-shelf" || row.type === "v2-settled-shelf",
+      );
+      result.splice(
+        nextShelf < 0 ? result.length : nextShelf,
+        0,
+        {
+          type: "v2-working-shelf",
+          key: "v2-working-shelf",
+          count: workingCount,
+          expanded: options?.workingShelfExpanded ?? true,
+          disabled: options?.disabled ?? false,
+        },
+        ...working,
+      );
     }
   }
-  const firstActive = rows.findIndex(
-    (row) => row.type === "v2-thread" && row.item.variant === "card" && !row.item.pinned,
-  );
-  if (firstActive < 0) return rows;
-  const shelf = rows.findIndex(
-    (row) =>
-      row.type === "v2-working-shelf" ||
-      row.type === "v2-snoozed-shelf" ||
-      row.type === "v2-settled-shelf",
-  );
-  if (shelf >= 0 && shelf <= firstActive) return rows;
-  const afterActive = shelf < 0 ? rows.length : shelf;
-  const members = new Map<string, ThreadListV2ThreadListItem[]>();
-  const groupOf = (row: ThreadListV2ListItem | undefined) => {
-    if (
-      row?.type !== "v2-thread" ||
-      row.item.pinned ||
-      row.item.snoozed ||
-      row.item.variant !== "card"
-    )
-      return;
-    const thread = row.item.thread;
-    return byThread.get(`${thread.environmentId}:${thread.id}`);
-  };
-  const active = rows.slice(firstActive, afterActive);
-  const rest = active.flatMap((row, index): ThreadListV2ListItem[] => {
-    if (row.type !== "v2-thread") return [row];
-    const group = groupOf(row);
-    if (!group) {
-      const canMoveUp = row.canMoveUp && !groupOf(active[index - 1]);
-      const canMoveDown = row.canMoveDown && !groupOf(active[index + 1]);
-      return [
-        canMoveUp === row.canMoveUp && canMoveDown === row.canMoveDown
-          ? row
-          : { ...row, canMoveUp, canMoveDown },
-      ];
-    }
-    const present = members.get(group.id) ?? [];
-    present.push({ ...row, canMoveUp: false, canMoveDown: false });
-    members.set(group.id, present);
-    return [];
-  });
-  if (members.size === 0) return rows;
-  return withThreadListV2Dividers([
-    ...rows.slice(0, firstActive),
-    ...groups.flatMap((group): ThreadListV2ListItem[] => {
-      const present = members.get(group.id);
-      return present
-        ? [
-            {
-              type: "v2-thread-group",
-              key: `v2-thread-group:${group.id}`,
-              group,
-              count: present.length,
-            },
-            ...(group.collapsed ? [] : present),
-          ]
-        : [];
-    }),
-    ...rest,
-    ...rows.slice(afterActive),
-  ]);
+  return withThreadListV2Dividers(result);
 }

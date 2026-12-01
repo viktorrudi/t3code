@@ -51,6 +51,7 @@ import {
   reorderActiveThread,
   setThreadAutoSettle,
   settleThread,
+  queueThreadSettlement,
   snoozeThread,
   startThreadTurn,
   stopThreadSession,
@@ -201,6 +202,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     settle: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:settle",
       execute: settleThread,
+      scheduler,
+      concurrency,
+    }),
+    queueSettlement: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:queue-settlement",
+      execute: queueThreadSettlement,
       scheduler,
       concurrency,
     }),
@@ -491,6 +498,7 @@ export function createThreadEnvironmentAtoms<R, E>(
         : {
             ...thread,
             pendingRuntimeRequest: null,
+            queuedSettlement: null,
             settledOverride: "settled",
             settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
             unsettledAt: null,
@@ -504,6 +512,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     ),
     unsettle: optimistic.wrap(commands.unsettle, (thread, input, now) => ({
       ...thread,
+      queuedSettlement: null,
       settledOverride: input.reason === "user" ? "active" : null,
       settledAt: null,
       unsettledAt:
@@ -525,6 +534,7 @@ export function createThreadEnvironmentAtoms<R, E>(
         ? thread
         : {
             ...thread,
+            queuedSettlement: null,
             snoozedUntil:
               input.snoozedUntil == null ? null : DateTime.makeUnsafe(input.snoozedUntil),
             snoozeCondition: input.snoozeCondition ?? null,
@@ -544,6 +554,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     })),
     pin: optimistic.wrap(commands.pin, (thread, input, now) => ({
       ...thread,
+      queuedSettlement: null,
       pinnedAt: thread.pinnedAt ?? now,
       pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
       ...(thread.settledOverride === "settled"

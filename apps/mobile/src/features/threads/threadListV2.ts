@@ -1,3 +1,4 @@
+import type { ThreadGroupStatus } from "@t3tools/client-runtime/state/thread-group-status";
 import { msg } from "gt-react-native";
 import type { ThreadGroup } from "../../persistence/mobile-preferences";
 import {
@@ -434,6 +435,7 @@ export type ThreadListV2ListItem =
       readonly type: "v2-thread-group";
       readonly key: string;
       readonly group: ThreadGroup;
+      readonly status?: ThreadGroupStatus;
       readonly count: number;
     };
 
@@ -460,6 +462,7 @@ export function threadListV2ListItemsAreEqual(
       return (
         previous.type === "v2-thread-group" &&
         previous.group === item.group &&
+        previous.status === item.status &&
         previous.count === item.count
       );
     case "v2-thread":

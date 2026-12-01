@@ -1,3 +1,4 @@
+import { sensoneoScopeRefs } from "../home/sensoneoScope";
 import { EnvironmentOverview } from "../home/EnvironmentOverview";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
@@ -44,7 +45,6 @@ import { useWorkspaceState } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { useThreadListV2 } from "./useThreadListV2";
 import { useThreadGroups } from "./useThreadGroups";
-import { groupActiveThreadRows } from "./threadGroups";
 import { useSidebarRowThreadKey } from "./useSidebarRowThreadKey";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { requestThreadMessageJump } from "./threadMessageJump";
@@ -278,16 +278,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const threadGroups = useThreadGroups();
   const {
     layout: threadListV2Layout,
     items: ungroupedThreadListItems,
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
+    groups: threadGroups.groups,
+    connectedEnvironmentIds: searchEnvironmentIds,
     threads: launchingThreads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
-    projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
+    projectRefs: sensoneoScopeRefs(
+      projects,
+      options.sensoneoFilter,
+      selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
+    ),
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
@@ -305,10 +312,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledShelfExpanded,
     selectedThreadKey,
   });
-  const threadGroups = useThreadGroups();
-  const threadListV2Items = props.searchQuery.trim()
-    ? ungroupedThreadListItems
-    : groupActiveThreadRows(ungroupedThreadListItems, threadGroups.groups);
+
+  const threadListV2Items = ungroupedThreadListItems;
   const listItems: readonly SidebarListItem[] =
     settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
       ? [
@@ -376,7 +381,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     savedConnectionsById,
     listEnvironments,
     jiraThreadAnnotations,
-    threadGroups: threadGroups.loaded ? threadGroups.groups : undefined,
+    threadGroups: threadGroups.editable ? threadGroups.groups : undefined,
     threadSearchMatchByKey,
     workingShelfEnabled,
   };
@@ -397,6 +402,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           <ThreadListV2GroupHeader
             pane="sidebar"
             group={item.group}
+            status={item.status}
+            editable={threadGroups.editable}
             count={item.count}
             onToggle={() => threadGroups.toggle(item.group.id)}
             onRename={() => threadGroups.rename(item.group)}
@@ -504,7 +511,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
             threadGroups={
-              item.item.variant === "card" && !item.item.pinned && threadGroups.loaded
+              item.item.variant === "card" && !item.item.pinned && threadGroups.editable
                 ? threadGroups.groups
                 : undefined
             }
@@ -643,6 +650,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
+        {threadGroups.notice ? (
+          <Text accessibilityRole="text" className="px-3 py-1 text-xs text-drawer-foreground-muted">
+            {threadGroups.notice}
+          </Text>
+        ) : null}
         <View className="flex-1">
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -736,6 +748,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         )}
       </View>
       {header}
+      {threadGroups.notice ? (
+        <Text accessibilityRole="text" className="px-3 py-1 text-xs text-drawer-foreground-muted">
+          {threadGroups.notice}
+        </Text>
+      ) : null}
       <ThreadUndoNotice visible={props.visible} />
     </View>
   );

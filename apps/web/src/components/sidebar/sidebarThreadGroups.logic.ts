@@ -4,10 +4,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-/**
- * A sidebar thread group. Groups are this client's arrangement, like folder and shelf
- * expansion; members are scoped thread keys, so one group can span environments.
- */
+/** Shared group membership with this client’s collapse preference. */
 export const SidebarThreadGroup = Schema.Struct({
   id: Schema.String,
   title: Schema.String,

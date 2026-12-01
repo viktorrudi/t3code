@@ -1,3 +1,4 @@
+import { useSensoneoFilter } from "../../home/home-list-options";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
@@ -15,6 +16,7 @@ import {
 
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const gt = useGT();
+  const sensoneo = useSensoneoFilter();
   const navigation = useNavigation();
   const workspace = useWorkspaceTabs();
   const isTabActive = workspace?.isTabActive;
@@ -76,6 +78,18 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         onOpen: openSearch,
         onClose: closeSearch,
       }}
+      actions={[
+        {
+          icon: "line.3.horizontal.decrease.circle.fill",
+          accessibilityLabel:
+            sensoneo.mode === "all"
+              ? gt("All projects. Show Sensoneo only")
+              : sensoneo.mode === "only"
+                ? gt("Sensoneo only. Exclude Sensoneo")
+                : gt("Excluding Sensoneo. Show all projects"),
+          onPress: sensoneo.cycle,
+        },
+      ]}
       menus={
         connectionState.hasConnections
           ? [

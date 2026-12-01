@@ -72,6 +72,7 @@ export type IssueSavedView = typeof IssueSavedView.Type;
 const isIssueSavedView = Schema.is(IssueSavedView);
 
 const ThreadListFilters = Schema.Struct({
+  sensoneoFilter: Schema.optional(Schema.Literals(["all", "only", "exclude"])),
   environmentId: Schema.NullOr(EnvironmentId),
   projectKey: Schema.NullOr(Schema.String),
 });
@@ -144,6 +145,15 @@ const ThreadGroup = Schema.Struct({
 export type ThreadGroup = typeof ThreadGroup.Type;
 const isThreadGroup = Schema.is(ThreadGroup);
 
+const SharedGroupsMigration = Schema.Struct({
+  sourceId: Schema.String,
+  completed: Schema.Boolean,
+  conflicts: Schema.Array(Schema.String),
+});
+const isSharedGroupsMigration = Schema.is(SharedGroupsMigration);
+const GroupCollapse = Schema.Record(Schema.String, Schema.Boolean);
+const isGroupCollapse = Schema.is(GroupCollapse);
+
 export interface Preferences {
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
@@ -191,6 +201,8 @@ export interface Preferences {
   readonly threadListWorkingShelfExpanded?: boolean;
   readonly threadListFilters?: ThreadListFilters;
   readonly threadGroups?: ReadonlyArray<ThreadGroup>;
+  readonly sharedGroupsMigration?: typeof SharedGroupsMigration.Type;
+  readonly threadGroupCollapsedById?: Readonly<Record<string, boolean>>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
@@ -279,6 +291,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListWorkingShelfExpanded?: boolean;
     threadListFilters?: ThreadListFilters;
     threadGroups?: ReadonlyArray<ThreadGroup>;
+    sharedGroupsMigration?: typeof SharedGroupsMigration.Type;
+    threadGroupCollapsedById?: Readonly<Record<string, boolean>>;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
@@ -436,6 +450,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;
   }
+  if (isSharedGroupsMigration(parsed.sharedGroupsMigration))
+    preferences.sharedGroupsMigration = parsed.sharedGroupsMigration;
+  if (isGroupCollapse(parsed.threadGroupCollapsedById))
+    preferences.threadGroupCollapsedById = parsed.threadGroupCollapsedById;
   if (Array.isArray(parsed.threadGroups)) {
     preferences.threadGroups = parsed.threadGroups.filter(isThreadGroup);
   }

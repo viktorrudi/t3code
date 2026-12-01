@@ -1,3 +1,5 @@
+import { threadNeedsQueuedSettlement } from "@t3tools/client-runtime/state/thread-settled";
+import { readEnvironmentSupportsQueuedSettlement } from "../state/entities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { hasEventSnoozeOptions, requestEventSnooze } from "../components/EventSnoozeMenu";
@@ -151,6 +153,10 @@ export function useThreadActionMenu(input: {
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
+        settleQueued: thread.queuedSettlement != null,
+        canQueueSettle:
+          readEnvironmentSupportsQueuedSettlement(thread.environmentId) &&
+          threadNeedsQueuedSettlement(thread),
         supports,
         snoozePresets,
         eventSnooze: hasEventSnoozeOptions(

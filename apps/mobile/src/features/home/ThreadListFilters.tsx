@@ -1,3 +1,4 @@
+import { SensoneoFilterButton } from "./SensoneoFilterButton";
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -87,6 +88,7 @@ export function ThreadListFilters(props: {
           }
         }}
       />
+      <SensoneoFilterButton />
       {props.selectedEnvironmentId !== null || props.selectedProjectKey !== null ? (
         <Pressable
           accessibilityRole="button"

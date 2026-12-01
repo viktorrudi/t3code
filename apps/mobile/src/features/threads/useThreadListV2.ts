@@ -1,3 +1,5 @@
+import type { ThreadGroup } from "../../persistence/mobile-preferences";
+import { groupActiveThreadRows } from "./threadGroups";
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useMemo, useSyncExternalStore } from "react";
@@ -46,6 +48,8 @@ function observeInbox(
  */
 export function useThreadListV2(input: {
   readonly threads: LayoutInput["threads"];
+  readonly groups?: ReadonlyArray<ThreadGroup>;
+  readonly connectedEnvironmentIds?: ReadonlyArray<EnvironmentId>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
@@ -68,6 +72,40 @@ export function useThreadListV2(input: {
   readonly selectedThreadKey: string | null;
 }) {
   const { threads, workingShelfEnabled } = input;
+  const groupedKeys = useMemo(
+    () =>
+      new Set(
+        input.searchQuery.trim() ? [] : (input.groups?.flatMap((group) => group.members) ?? []),
+      ),
+    [input.groups, input.searchQuery],
+  );
+  const groupedLayout = useMemo(
+    () =>
+      buildThreadListV2Items({
+        threads: threads.filter((thread) =>
+          groupedKeys.has(`${thread.environmentId}:${thread.id}`),
+        ),
+        environmentId: input.environmentId,
+        projectRefs: input.projectRefs,
+        searchQuery: "",
+        now: input.now,
+        workingShelfEnabled: false,
+        snoozedShelfExpanded: true,
+        settledShelfExpanded: true,
+        workingShelfExpanded: true,
+        settlementEnvironmentIds: input.settlementEnvironmentIds,
+        snoozeEnvironmentIds: input.snoozeEnvironmentIds,
+      }),
+    [
+      threads,
+      groupedKeys,
+      input.environmentId,
+      input.projectRefs,
+      input.now,
+      input.settlementEnvironmentIds,
+      input.snoozeEnvironmentIds,
+    ],
+  );
   const layoutTime = useMemo(
     () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],
@@ -136,7 +174,10 @@ export function useThreadListV2(input: {
     () =>
       buildThreadListV2Items({
         pendingOrder: input.pendingOrder,
-        threads: threads.filter((thread) => thread.archivedAt === null),
+        threads: threads.filter(
+          (thread) =>
+            thread.archivedAt === null && !groupedKeys.has(`${thread.environmentId}:${thread.id}`),
+        ),
         environmentId: input.environmentId,
         projectRefs: input.projectRefs,
         searchQuery: input.searchQuery,
@@ -168,6 +209,7 @@ export function useThreadListV2(input: {
       }),
     [
       input.pendingOrder,
+      groupedKeys,
       threads,
       input.environmentId,
       input.projectRefs,
@@ -210,7 +252,7 @@ export function useThreadListV2(input: {
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
   }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
-  const items = useMemo(
+  const ungroupedItems = useMemo(
     () =>
       buildThreadListV2ListItems({
         items: layout.items,
@@ -244,6 +286,32 @@ export function useThreadListV2(input: {
       input.shelfPreferencesLoaded,
     ],
   );
+  const items = useMemo(() => {
+    if (input.searchQuery.trim() || !input.groups?.length) return ungroupedItems;
+    const groupedRows = buildThreadListV2ListItems({
+      items: groupedLayout.items,
+      pendingTasks: [],
+      resolve: keepMarked,
+    });
+    return groupActiveThreadRows(ungroupedItems, input.groups, {
+      members: groupedRows,
+      workingShelfEnabled,
+      workingShelfExpanded: input.workingShelfExpanded,
+      connectedEnvironmentIds: new Set(input.connectedEnvironmentIds ?? []),
+      disabled: !input.shelfPreferencesLoaded,
+      selectedThreadKey: input.selectedThreadKey,
+    });
+  }, [
+    ungroupedItems,
+    input.searchQuery,
+    input.groups,
+    groupedLayout.items,
+    workingShelfEnabled,
+    input.workingShelfExpanded,
+    input.connectedEnvironmentIds,
+    input.shelfPreferencesLoaded,
+    input.selectedThreadKey,
+  ]);
   return { layout, items, contentOnlyThreadKeys, olderSettledShelf };
 }
 

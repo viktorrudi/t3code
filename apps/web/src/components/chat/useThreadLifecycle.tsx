@@ -50,7 +50,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useUiStateStore } from "../../uiStateStore";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
+import { AlarmClockIcon, CheckCircle2Icon, ClockCheckIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
 import { newMessageId } from "~/lib/utils";
@@ -640,42 +640,55 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     snoozedUntil && Date.parse(snoozedUntil) > Date.parse(snoozeNow)
       ? snoozeWakeLabel(snoozedUntil, { now: snoozeNow }, messages)
       : null;
-  const threadStatusLine = activeThreadSnoozed ? (
-    limitRecoveryHoldsSnooze ? null : (
+  const threadStatusLine =
+    activeThreadShell?.queuedSettlement != null ? (
       <ThreadStatusLine
-        icon={<AlarmClockIcon />}
+        icon={<ClockCheckIcon />}
+        label={gt("Settle queued")}
+        actionLabel={gt("Cancel queued settle")}
+        actionDisabled={!canOperateThread}
+        onAction={() => {
+          if (activeThreadRef) void settleThread(activeThreadRef);
+        }}
+      />
+    ) : activeThreadSnoozed ? (
+      limitRecoveryHoldsSnooze ? null : (
+        <ThreadStatusLine
+          icon={<AlarmClockIcon />}
+          label={
+            snoozeWake
+              ? gt("Snoozed, {remaining} left", { remaining: snoozeWake })
+              : gt("Snoozed", { $context: "thread status" })
+          }
+          clockMinute={nowMinute}
+          actionLabel={isUnsnoozing ? gt("Waking...") : gt("Wake now")}
+          actionDisabled={!canOperateThread || isUnsnoozing}
+          onAction={() => void handleUnsnoozeActiveThreadStable()}
+        />
+      )
+    ) : activeThreadSettled ? (
+      <ThreadStatusLine
+        icon={<CheckCircle2Icon />}
         label={
-          snoozeWake
-            ? gt("Snoozed, {remaining} left", { remaining: snoozeWake })
-            : gt("Snoozed", { $context: "thread status" })
+          settledAt
+            ? gt("Settled {time}", {
+                time: formatRelativeTimeLabel(settledAt, undefined, messages),
+              })
+            : gt("Settled", { $context: "thread status" })
         }
         clockMinute={nowMinute}
-        actionLabel={isUnsnoozing ? gt("Waking...") : gt("Wake now")}
-        actionDisabled={!canOperateThread || isUnsnoozing}
-        onAction={() => void handleUnsnoozeActiveThreadStable()}
+        actionLabel={isUnsettling ? gt("Un-settling...") : gt("Un-settle")}
+        actionDisabled={!canOperateThread || isUnsettling}
+        onAction={() => void handleUnsettleActiveThreadStable()}
       />
-    )
-  ) : activeThreadSettled ? (
-    <ThreadStatusLine
-      icon={<CheckCircle2Icon />}
-      label={
-        settledAt
-          ? gt("Settled {time}", { time: formatRelativeTimeLabel(settledAt, undefined, messages) })
-          : gt("Settled", { $context: "thread status" })
-      }
-      clockMinute={nowMinute}
-      actionLabel={isUnsettling ? gt("Un-settling...") : gt("Un-settle")}
-      actionDisabled={!canOperateThread || isUnsettling}
-      onAction={() => void handleUnsettleActiveThreadStable()}
-    />
-  ) : activeThreadWokeVisible ? (
-    <ThreadStatusLine
-      icon={<AlarmClockIcon />}
-      label={gt("Woke from snooze")}
-      actionLabel={gt("Dismiss")}
-      onAction={acknowledgeActiveThreadWokeStable}
-    />
-  ) : null;
+    ) : activeThreadWokeVisible ? (
+      <ThreadStatusLine
+        icon={<AlarmClockIcon />}
+        label={gt("Woke from snooze")}
+        actionLabel={gt("Dismiss")}
+        onAction={acknowledgeActiveThreadWokeStable}
+      />
+    ) : null;
   const toastThreadActionFailure =
     (title: string) => (result: AtomCommandResult<unknown, unknown>) => {
       if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;

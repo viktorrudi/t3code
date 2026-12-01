@@ -145,6 +145,12 @@ This is on by default. Turn it off with **Settings → General → Working secti
 or **Settings → General → Working section** on iOS and Android. Each device keeps its own
 choice.
 
+Custom thread groups keep their names, order, and membership across your connected
+devices and environments. Opening or closing a group affects only that device.
+Groups organize the list without sharing conversations or changing how agents work.
+When a member is working, the whole group appears in the Working section. Group
+editing requires a connection to the environment that stores your shared groups.
+
 While this is on, the active list is ordered by when each thread last came back to you, so you
 cannot drag or move threads within it. Your saved order returns when you turn it off.
 
@@ -165,6 +171,10 @@ section is off. Each device keeps its own choice.
 Choose **Settle thread** from its menu to move finished work out of the active list
 without deleting the conversation. **Un-settle thread** restores it to active work
 and prevents automatic settlement until new activity resumes the usual rules.
+For a working thread, choose **Queue settle** to settle it after its work and queued
+follow-ups finish. The request survives closing the app. **Cancel queued settle**
+keeps the work running; a failure or explicit stop cancels the request and keeps
+the thread visible.
 Manually settling an idle thread dismisses unanswered async questions without
 sending an answer or restarting the agent. Settling also closes the thread's
 terminals that wait at an idle prompt, and keeps their output. A terminal that

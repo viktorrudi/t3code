@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { SensoneoFilterButton } from "../../home/SensoneoFilterButton";
 import type {
   NativeStackHeaderItem,
   NativeStackHeaderItemMenu,
@@ -57,6 +59,7 @@ export function createWorkspaceListHeaderItems(input: {
         items: toNativeHeaderMenuItems(input.filter.items),
       },
     }),
+    { type: "custom", element: createElement(SensoneoFilterButton) },
     ...(input.onOpenSettings
       ? [
           withNativeGlassHeaderItem({

@@ -6,7 +6,11 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  threadWokeAt,
+  threadNeedsQueuedSettlement,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -44,6 +48,7 @@ import {
   readDelegatedUnderParent,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsQueuedSettlement,
   readEnvironmentThreadRefs,
   readProject,
   readThreadShell,
@@ -311,6 +316,9 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const settleThreadMutation = useOrchestrationCommand(threadEnvironment.settle, {
+    reportFailure: false,
+  });
+  const queueSettlementMutation = useOrchestrationCommand(threadEnvironment.queueSettlement, {
     reportFailure: false,
   });
   const unsettleThreadMutation = useOrchestrationCommand(threadEnvironment.unsettle, {
@@ -850,6 +858,25 @@ export function useThreadActions() {
       );
     }
     const resolved = resolveThreadTarget(target);
+    if (
+      resolved &&
+      readEnvironmentSupportsQueuedSettlement(target.environmentId) &&
+      (resolved.thread.queuedSettlement != null || threadNeedsQueuedSettlement(resolved.thread))
+    ) {
+      const queued = resolved.thread.queuedSettlement == null;
+      const result = await queueSettlementMutation({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId, queued },
+      });
+      if (result._tag === "Success")
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title: queued ? m(msg("Settle queued")) : m(msg("Queued settle cancelled")),
+          }),
+        );
+      return result;
+    }
     // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;

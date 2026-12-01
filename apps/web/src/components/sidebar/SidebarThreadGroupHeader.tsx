@@ -1,3 +1,14 @@
+import type { ThreadGroupStatus } from "@t3tools/client-runtime/state/thread-group-status";
+import {
+  CircleDashedIcon,
+  CircleDotDashedIcon,
+  ShieldAlertIcon,
+  MessageCircleQuestionMarkIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  WifiOffIcon,
+  UserRoundIcon,
+} from "lucide-react";
 import { useGT } from "gt-react";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import {
@@ -8,9 +19,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SortableSidebarMarker } from "./SidebarListMarkers";
 import type { SidebarThreadGroup } from "./sidebarThreadGroups.logic";
@@ -61,13 +72,11 @@ function GroupRenameInput(props: {
 
 /**
  * A sidebar thread group's header. It reads like the Working, Snoozed and Settled shelf
- * headers, with the group's project icon where member rows show theirs. Dragging it
- * reorders groups.
+ * headers. Dragging it reorders groups.
  */
 export const SidebarThreadGroupHeader = memo(function SidebarThreadGroupHeader(props: {
   group: SidebarThreadGroup;
-  memberCount: number;
-  project: ProjectFaviconProject | null;
+  status?: ThreadGroupStatus;
   className?: string;
   dragging: boolean;
   isDropTarget: boolean;
@@ -85,12 +94,6 @@ export const SidebarThreadGroupHeader = memo(function SidebarThreadGroupHeader(p
   onReorderEnd: (commit: boolean) => void;
 }) {
   const { group, onReorderMove, onReorderEnd } = props;
-  const favicon = (
-    <span aria-hidden className="flex shrink-0 items-center">
-      {props.project ? <ProjectFavicon project={props.project} className="size-4" /> : null}
-    </span>
-  );
-
   const startReorder = (event: ReactPointerEvent) => {
     if (props.isRenaming || !event.isPrimary || event.button !== 0) return;
     const pointerId = event.pointerId;
@@ -146,7 +149,6 @@ export const SidebarThreadGroupHeader = memo(function SidebarThreadGroupHeader(p
     >
       {props.isRenaming ? (
         <div className="flex h-8 items-center gap-2.5 px-2">
-          {favicon}
           <GroupRenameInput
             title={group.title}
             onCommit={(title) => props.onCommitRename(group.id, title)}
@@ -169,10 +171,9 @@ export const SidebarThreadGroupHeader = memo(function SidebarThreadGroupHeader(p
           }}
           expanded={!group.collapsed}
           tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
-          accessory={<span className="font-normal tabular-nums">{props.memberCount}</span>}
+          accessory={<GroupStatusIcon status={props.status ?? "ready"} />}
         >
           <span className="flex min-w-0 items-center gap-2.5">
-            {favicon}
             <span className="min-w-0 truncate">{group.title}</span>
           </span>
         </CollapsibleSectionHeader>
@@ -187,5 +188,53 @@ export function SidebarThreadGroupInsertionLine() {
     <li aria-hidden className="pointer-events-none relative mx-2 h-0 list-none">
       <span className="absolute inset-x-0 -top-px h-0.5 rounded-full bg-primary" />
     </li>
+  );
+}
+
+function GroupStatusIcon({ status }: { status: ThreadGroupStatus }) {
+  const gt = useGT();
+  const icons = {
+    approval: ShieldAlertIcon,
+    input: MessageCircleQuestionMarkIcon,
+    request: UserRoundIcon,
+    working: CircleDashedIcon,
+    waiting: CircleDotDashedIcon,
+    failed: CircleAlertIcon,
+    limited: CircleAlertIcon,
+    ready: CircleCheckIcon,
+    unavailable: WifiOffIcon,
+  };
+  const labels = {
+    approval: gt("Approval"),
+    input: gt("Input"),
+    request: gt("Request"),
+    working: gt("Working"),
+    waiting: gt("Waiting"),
+    failed: gt("Failed"),
+    limited: gt("Limited"),
+    ready: gt("Ready"),
+    unavailable: gt("Unavailable"),
+  };
+  const Icon = icons[status];
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span role="img" aria-label={labels[status]} className="shrink-0" />}>
+        <Icon
+          className={cn(
+            "size-3.5",
+            status === "working"
+              ? "text-info"
+              : status === "failed"
+                ? "text-destructive"
+                : ["approval", "input", "request", "limited", "waiting"].includes(status)
+                  ? "text-warning"
+                  : status === "ready"
+                    ? "text-success"
+                    : "text-sidebar-muted-foreground",
+          )}
+        />
+      </TooltipTrigger>
+      <TooltipPopup>{labels[status]}</TooltipPopup>
+    </Tooltip>
   );
 }

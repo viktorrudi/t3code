@@ -4,7 +4,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
+import {
+  acquireServiceSelectionLock,
+  ServiceSelectionLockBusyError,
+} from "./serviceSelectionLock.ts";
 
 it.layer(NodeServices.layer)("service selection lock", (it) => {
   it.effect("reclaims a lease from an earlier boot even when its PID is live again", () =>
@@ -25,6 +28,32 @@ it.layer(NodeServices.layer)("service selection lock", (it) => {
       assert.isTrue(owners[0]!.startsWith(`${process.pid}.`));
       release();
       assert.isFalse(yield* fs.exists(lock));
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("nonblocking service lease", (it) => {
+  it.effect("refuses an active owner without waiting and reacquires after release", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-nonblocking-lock-" });
+      const selectionPath = path.join(root, "selection.json");
+      const release = yield* Effect.promise(() => acquireServiceSelectionLock(selectionPath));
+      const busy = yield* Effect.tryPromise({
+        try: () => acquireServiceSelectionLock(selectionPath, { waitMs: 0 }),
+        catch: (error) =>
+          error instanceof ServiceSelectionLockBusyError
+            ? error
+            : new ServiceSelectionLockBusyError(String(error)),
+      }).pipe(Effect.flip);
+      assert.instanceOf(busy, ServiceSelectionLockBusyError);
+      release();
+      const again = yield* Effect.promise(() =>
+        acquireServiceSelectionLock(selectionPath, { waitMs: 0 }),
+      );
+      again();
+      assert.isFalse(yield* fs.exists(selectionPath + ".selection-lock"));
     }),
   );
 });

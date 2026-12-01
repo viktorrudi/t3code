@@ -3467,3 +3467,421 @@ it.effect(
       assert.isTrue(Result.isFailure(rejected));
     }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect(
+  "queued settle persists, waits for queued work, and rejects stale fulfillment after cancel/requeue",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:queued-settle");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-queued-settle"),
+        threadId,
+        projectId: ProjectId.make("project:queued-settle"),
+        title: "Queue settle",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const cancelWithoutChange = Effect.fn("test.queuedSettlement.cancelWithoutChange")(function* (
+        state: string,
+      ) {
+        const before = yield* projections.getThread(threadId);
+        const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+        yield* TestClock.adjust("1 second");
+        yield* orchestrator.dispatch({
+          type: "thread.settle.queue",
+          commandId: CommandId.make(`cancel-unarmed:${state}`),
+          threadId,
+          queued: false,
+        });
+        assert.deepEqual(yield* projections.getThread(threadId), before);
+        assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+      });
+      yield* cancelWithoutChange("active");
+      yield* orchestrator.dispatch({
+        type: "thread.pin",
+        commandId: CommandId.make("pin-queued-settle"),
+        threadId,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.auto-settle.set",
+        commandId: CommandId.make("disable-auto-queued-settle"),
+        threadId,
+        enabled: false,
+      });
+      const requestId = CommandId.make("arm-queued-settle");
+      yield* orchestrator.dispatch({
+        type: "thread.settle.queue",
+        commandId: requestId,
+        threadId,
+        queued: true,
+      });
+      assert.equal(
+        (yield* projections.getThreadShell(threadId))?.queuedSettlement?.requestId,
+        requestId,
+      );
+      assert.notEqual((yield* projections.getThread(threadId)).settledOverride, "settled");
+      assert.equal(
+        (yield* projections.getSettlementCandidates(threadId))[0]?.queuedSettlement?.requestId,
+        requestId,
+      );
+      yield* orchestrator.dispatch({
+        type: "thread.settle.queue",
+        commandId: CommandId.make("cancel-queued-settle"),
+        threadId,
+        queued: false,
+      });
+      const nextId = CommandId.make("rearm-queued-settle");
+      yield* orchestrator.dispatch({
+        type: "thread.settle.queue",
+        commandId: nextId,
+        threadId,
+        queued: true,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.settle.queued",
+        commandId: CommandId.make("stale-queued-settle"),
+        threadId,
+        requestId,
+      });
+      assert.equal((yield* projections.getThread(threadId)).queuedSettlement?.requestId, nextId);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("followup-queued-settle"),
+        threadId,
+        messageId: MessageId.make("message:queued-settle"),
+        text: "Follow up",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.settle.queued",
+        commandId: CommandId.make("blocked-queued-settle"),
+        threadId,
+        requestId: nextId,
+      });
+      assert.equal((yield* projections.getThread(threadId)).queuedSettlement?.requestId, nextId);
+      const { runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          {
+            type: "run.updated",
+            id: EventId.make("queued-followup-fixture"),
+            threadId,
+            runId: runs[0]!.id,
+            occurredAt: yield* DateTime.now,
+            payload: { ...runs[0]!, status: "queued", queuePosition: 1 },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make("cancel-followup"),
+        threadId,
+        runId: runs[0]!.id,
+      });
+      assert.equal((yield* projections.getThread(threadId)).queuedSettlement?.requestId, nextId);
+      yield* orchestrator.dispatch({
+        type: "thread.settle.queued",
+        commandId: CommandId.make("finish-queued-settle"),
+        threadId,
+        requestId: nextId,
+      });
+      assert.equal((yield* projections.getThread(threadId)).settledOverride, "settled");
+      assert.isNull((yield* projections.getThread(threadId)).queuedSettlement);
+      yield* cancelWithoutChange("settled");
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  "failed",
+  "interrupted",
+  "reopen",
+  "pin",
+  "snooze",
+  "settle",
+  "archive",
+  "delete",
+] as const)("queued settle is superseded by %s", (action) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make(`thread:queued-settle:${action}`);
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create:${action}`),
+      threadId,
+      projectId: ProjectId.make("project:queued-settle"),
+      title: "Queue settle",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.settle.queue",
+      commandId: CommandId.make(`arm:${action}`),
+      threadId,
+      queued: true,
+    });
+    const commandId = CommandId.make(`supersede:${action}`);
+    if (action === "failed" || action === "interrupted") {
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`message:${action}`),
+        threadId,
+        messageId: MessageId.make(`message:${action}`),
+        text: "Work",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const { runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
+      if (action === "failed")
+        yield* orchestrator.dispatch({
+          type: "prepared-run.fail",
+          commandId,
+          threadId,
+          runId: runs[0]!.id,
+          failure: {
+            class: "validation_error",
+            message: "Preparation failed",
+            code: null,
+            retryable: false,
+          },
+        });
+      else
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId,
+          threadId,
+          runId: runs[0]!.id,
+        });
+    } else if (action === "reopen")
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId,
+        threadId,
+        reason: "user",
+      });
+    else if (action === "snooze")
+      yield* orchestrator.dispatch({
+        type: "thread.snooze",
+        commandId,
+        threadId,
+        snoozedUntil: DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 })),
+      });
+    else yield* orchestrator.dispatch({ type: `thread.${action}`, commandId, threadId });
+    assert.isNull((yield* projections.getThread(threadId)).queuedSettlement);
+    if (action === "failed" || action === "interrupted") {
+      assert.equal((yield* projections.getThread(threadId)).settledOverride, "active");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`resume:${action}`),
+        threadId,
+        messageId: MessageId.make(`resume:${action}`),
+        text: "Resume work",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      assert.isNull((yield* projections.getThread(threadId)).settledOverride);
+      assert.isNull((yield* projections.getThread(threadId)).queuedSettlement);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  "approval",
+  "question",
+  "delegated-result",
+  "deferred-delegated-result",
+  "background-subagent",
+  "awaited-command",
+  "passive-command",
+] as const)("queued settle waits for required %s work", (blocker) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(`thread:queued-blocker:${blocker}`);
+    const requestId = CommandId.make(`arm-blocker:${blocker}`);
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create-blocker:${blocker}`),
+      threadId,
+      projectId: ProjectId.make("project:queued-settle"),
+      title: "Queue settle",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`message-blocker:${blocker}`),
+      threadId,
+      messageId: MessageId.make(`message-blocker:${blocker}`),
+      text: "Work",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const { runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
+    yield* eventSink.write({
+      events: [
+        {
+          type: "run.updated",
+          id: EventId.make(`completed-blocker:${blocker}`),
+          threadId,
+          occurredAt: now,
+          runId: runs[0]!.id,
+          payload: { ...runs[0]!, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.settle.queue",
+      commandId: requestId,
+      threadId,
+      queued: true,
+    });
+    const request = {
+      type: "runtime-request.updated",
+      id: EventId.make(`request-blocker:${blocker}`),
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: RuntimeRequestId.make(`request-blocker:${blocker}`),
+        nodeId: NodeId.make(`node-blocker:${blocker}`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: blocker === "question" ? "user_input" : "command",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("session:queue"),
+        },
+        createdAt: now,
+        resolvedAt: null,
+      },
+    } as const;
+    const subagent = {
+      type: "subagent.updated",
+      id: EventId.make(`child-blocker:${blocker}`),
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: NodeId.make(`child-blocker:${blocker}`),
+        threadId,
+        runId: runs[0]!.id,
+        parentNodeId: runs[0]!.rootNodeId!,
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        providerThreadId: null,
+        childThreadId: null,
+        nativeTaskRef: null,
+        prompt: "Work",
+        title: null,
+        model: null,
+        status: "completed",
+        completionWake: blocker === "deferred-delegated-result" ? "settled_only" : "always",
+        completionDelivery: { state: "pending", observedByRunId: null },
+        result: "Done",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      },
+    } as const;
+    const providerThread = {
+      type: "provider-thread.updated",
+      id: EventId.make(`background-blocker:${blocker}`),
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: ProviderThreadId.make(`background-blocker:${blocker}`),
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        providerSessionId: null,
+        appThreadId: threadId,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 1,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        pendingBackgroundTasks: [
+          {
+            taskId: "work",
+            kind: blocker === "background-subagent" ? "subagent" : "command",
+            ...(blocker === "awaited-command" ? { awaited: true as const } : {}),
+          },
+        ],
+      },
+    } as const;
+    if (blocker === "approval" || blocker === "question") yield* projections.apply(request);
+    else if (blocker.endsWith("delegated-result")) yield* projections.apply(subagent);
+    else yield* projections.apply(providerThread);
+    yield* orchestrator.dispatch({
+      type: "thread.settle.queued",
+      commandId: CommandId.make(`blocked:${blocker}`),
+      threadId,
+      requestId,
+    });
+    if (blocker === "passive-command") {
+      assert.equal((yield* projections.getThread(threadId)).settledOverride, "settled");
+      return;
+    }
+    assert.equal((yield* projections.getThread(threadId)).queuedSettlement?.requestId, requestId);
+    if (blocker === "approval" || blocker === "question")
+      yield* projections.apply({
+        ...request,
+        payload: { ...request.payload, status: "resolved", resolvedAt: now },
+      });
+    else if (blocker.endsWith("delegated-result"))
+      yield* projections.apply({
+        ...subagent,
+        payload: {
+          ...subagent.payload,
+          completionDelivery: { state: "acknowledged", observedByRunId: null },
+        },
+      });
+    else
+      yield* projections.apply({
+        ...providerThread,
+        payload: { ...providerThread.payload, pendingBackgroundTasks: [] },
+      });
+    yield* orchestrator.dispatch({
+      type: "thread.settle.queued",
+      commandId: CommandId.make(`unblocked:${blocker}`),
+      threadId,
+      requestId,
+    });
+    assert.equal((yield* projections.getThread(threadId)).settledOverride, "settled");
+  }).pipe(Effect.provide(layerTest)),
+);

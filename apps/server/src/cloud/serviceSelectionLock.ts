@@ -1,3 +1,4 @@
+// @effect-diagnostics extendsNativeError:off -- Standalone launcher lock errors cannot import the Effect runtime.
 // @effect-diagnostics nodeBuiltinImport:off -- Shared with the standalone launcher, which has no Effect runtime.
 // @effect-diagnostics globalTimers:off -- Bounded cross-process lease acquisition in the standalone launcher.
 // @effect-diagnostics globalDate:off -- The standalone launcher has no Effect clock for its acquisition deadline.
@@ -9,14 +10,21 @@ import * as NodePath from "node:path";
 // Coarse boot time: a lease from an earlier boot is dead even when its PID is live again.
 const bootEpochSeconds = () => Math.round(Date.now() / 1000 - NodeOS.uptime());
 
+export class ServiceSelectionLockBusyError extends Error {
+  readonly _tag = "ServiceSelectionLockBusyError";
+}
+
 /** Serialize durable selection and unit writes, never manager stop/start commands. */
-export async function acquireServiceSelectionLock(selectionPath: string): Promise<() => void> {
+export async function acquireServiceSelectionLock(
+  selectionPath: string,
+  options?: { readonly waitMs?: number },
+): Promise<() => void> {
   const directory = NodePath.dirname(selectionPath);
   NodeFS.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const lock = selectionPath + ".selection-lock";
   const owner = `${process.pid}.${bootEpochSeconds()}.${NodeCrypto.randomUUID()}`;
   const candidate = `${lock}.${owner}`;
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + (options?.waitMs ?? 30_000);
   const removeEmptyLock = () => {
     try {
       NodeFS.rmdirSync(lock);
@@ -76,8 +84,9 @@ export async function acquireServiceSelectionLock(selectionPath: string): Promis
         }
       }
       removeEmptyLock();
+      if (!NodeFS.existsSync(lock)) continue;
       if (Date.now() >= deadline)
-        throw new Error(
+        throw new ServiceSelectionLockBusyError(
           `Service selection is locked at ${lock}. Retry when the other operation finishes.`,
         );
       await new Promise<void>((resolve) => setTimeout(resolve, 50));

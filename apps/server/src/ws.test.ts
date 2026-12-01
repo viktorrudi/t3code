@@ -1,3 +1,4 @@
+import * as PreparedUpdates from "./preparedUpdates/PreparedUpdates.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -74,6 +75,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
+import * as SharedThreadGroups from "./personal/SharedThreadGroups.ts";
 import * as ThreadGroupTitles from "./orchestration-v2/personal/ThreadGroupTitles.ts";
 import * as DeployTargets from "./personal/DeployTargets.ts";
 import * as JiraIssues from "./personal/JiraIssues.ts";
@@ -832,6 +834,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
   Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
   Layer.mock(ThreadGroupTitles.ThreadGroupTitles)({}),
+  Layer.mock(SharedThreadGroups.SharedThreadGroups)({}),
   Layer.mock(ThreadTickets.ThreadTickets)({}),
   Layer.mock(JiraThreadLinks.JiraThreadLinks)({}),
   Layer.mock(DeployTargets.DeployTargets)({}),
@@ -888,6 +891,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
   Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
+  Layer.mock(PreparedUpdates.PreparedUpdates)({}),
   Layer.mock(NpmRelease.NpmRelease)({}),
   Layer.mock(SessionStore.SessionStore)({ cookieName: "config-test", legacyCookieName: undefined }),
   Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),

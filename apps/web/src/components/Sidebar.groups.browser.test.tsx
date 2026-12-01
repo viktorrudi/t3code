@@ -1,3 +1,10 @@
+import {
+  WS_METHODS,
+  type SharedThreadGroupsSnapshot,
+  type SharedThreadGroupsEditInput,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import appCss from "../index.css?inline";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -13,6 +20,7 @@ import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  answerRpc,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -44,7 +52,26 @@ it("groups threads on drop and keeps their status visible in compact rows", asyn
     { ...threadWithHistory("group-target", 1), shellStatus: "idle" as const },
     threadWithHistory("ungrouped", 1),
   ];
-  using _environment = installFakeEnvironment([first, second, ungrouped]);
+  using _environment = installFakeEnvironment([first, second, ungrouped], {
+    settings: { threadGroupsAuthorityEnvironmentId: ENVIRONMENT_ID },
+  });
+  let groups: SharedThreadGroupsSnapshot = { revision: 0, groups: [] };
+  using _subscribeGroups = answerRpc(WS_METHODS.sharedThreadGroupsSubscribe, () =>
+    Stream.make(groups),
+  );
+  using _editGroups = answerRpc(
+    WS_METHODS.sharedThreadGroupsEdit,
+    (input: SharedThreadGroupsEditInput) =>
+      Effect.sync(() => {
+        const next = new Map(groups.groups.map((group) => [group.id, group]));
+        for (const edit of input.edits) {
+          if (edit.type === "put") next.set(edit.group.id, edit.group);
+          if (edit.type === "delete") next.delete(edit.id);
+        }
+        groups = { revision: groups.revision + 1, groups: [...next.values()] };
+        return groups;
+      }),
+  );
   using _storage = { [Symbol.dispose]: () => localStorage.clear() };
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -98,7 +125,7 @@ it("groups threads on drop and keeps their status visible in compact rows", asyn
   await vi.waitFor(() =>
     expect(
       document.querySelector('[data-testid="sidebar-thread-group-header"]')?.textContent ?? "",
-    ).toMatch(new RegExp(`${second.title}2$`)),
+    ).toMatch(new RegExp(`${second.title}$`)),
   );
   expect(
     document.querySelector('[data-testid="sidebar-thread-group-header"]')!.getBoundingClientRect()
@@ -113,10 +140,13 @@ it("groups threads on drop and keeps their status visible in compact rows", asyn
       .filter({ hasText: id });
   await expect.element(groupedStatus(first.title, "Working")).toBeVisible();
   await expect.element(groupedStatus(second.title, "Waiting")).toBeVisible();
-  expect(JSON.parse(localStorage.getItem("t3code:sidebar:thread-groups:v1") ?? "[]")).toEqual([
+  expect(groups.groups).toEqual([
     expect.objectContaining({
       title: second.title,
-      members: [`${ENVIRONMENT_ID}:${second.id}`, `${ENVIRONMENT_ID}:${first.id}`],
+      members: [
+        { environmentId: ENVIRONMENT_ID, threadId: second.id },
+        { environmentId: ENVIRONMENT_ID, threadId: first.id },
+      ],
     }),
   ]);
 });

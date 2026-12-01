@@ -1,3 +1,8 @@
+import {
+  nextSensoneoFilter,
+  parseSensoneoFilter,
+  type SensoneoFilter,
+} from "@t3tools/client-runtime/sensoneo-filter";
 import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@t3tools/contracts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -10,6 +15,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import type { HomeProjectSortOrder } from "./homeThreadList";
 
 export interface HomeListOptions {
+  readonly sensoneoFilter: SensoneoFilter;
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
   readonly projectSortOrder: HomeProjectSortOrder;
@@ -21,6 +27,7 @@ export interface ResolvedHomeListOptions extends HomeListOptions {
 
 function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
   return {
+    sensoneoFilter: parseSensoneoFilter(filters?.sensoneoFilter),
     selectedEnvironmentId: filters?.environmentId ?? null,
     selectedProjectKey: filters?.projectKey ?? null,
     projectSortOrder:
@@ -57,11 +64,13 @@ export function HomeListOptionsProvider({
     const next = { ...current, ...patch };
     registry.set(optionsAtom, next);
     if (
+      next.sensoneoFilter !== current.sensoneoFilter ||
       next.selectedEnvironmentId !== current.selectedEnvironmentId ||
       next.selectedProjectKey !== current.selectedProjectKey
     ) {
       void savePreferences({
         threadListFilters: {
+          sensoneoFilter: next.sensoneoFilter,
           environmentId: next.selectedEnvironmentId,
           projectKey: next.selectedProjectKey,
         },
@@ -108,4 +117,13 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
     setSelectedProjectKey,
     setProjectSortOrder,
   } as const;
+}
+
+export function useSensoneoFilter() {
+  const shared = useContext(HomeListOptionsContext);
+  return {
+    mode: shared?.options.sensoneoFilter ?? "all",
+    cycle: () =>
+      shared?.updateOptions({ sensoneoFilter: nextSensoneoFilter(shared.options.sensoneoFilter) }),
+  };
 }

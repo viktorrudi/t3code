@@ -1,3 +1,8 @@
+import { threadGroupPresentation } from "@t3tools/client-runtime/state/thread-group-status";
+import { threadNeedsQueuedSettlement } from "@t3tools/client-runtime/state/thread-settled";
+import { readEnvironmentSupportsQueuedSettlement } from "../state/entities";
+import { sensoneoProjectScope } from "@t3tools/client-runtime/sensoneo-filter";
+import { SensoneoFilterButton } from "./sidebar/SensoneoFilterButton";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
@@ -299,6 +304,8 @@ import {
   generateSidebarThreadGroupTitle,
   updateSidebarThreadGroups,
   useSidebarThreadGroups,
+  useSharedThreadGroupsNotice,
+  useSharedThreadGroupsEditable,
 } from "./sidebar/sidebarThreadGroupsStore";
 import {
   SidebarThreadGroupHeader,
@@ -547,13 +554,21 @@ function useSidebarThreads(input: {
   const workingThreads = ungrouped(partition.workingThreads);
   const snoozedThreads = ungrouped(partition.snoozedThreads);
   const settledThreads = ungrouped(partition.settledThreads);
-  const threadGroups = arrangedGroups.map((arranged) => ({
-    ...arranged,
-    // A closed group still shows the open thread, as the shelves do.
-    renderedMembers: arranged.group.collapsed
-      ? routeThreadOnly(arranged.members, routeRowThreadKey)
-      : arranged.members,
-  }));
+  const threadGroups = arrangedGroups.map((arranged) => {
+    const presentation = threadGroupPresentation(
+      arranged.members,
+      new Set(connectedEnvironmentIds),
+    );
+    return {
+      ...arranged,
+      ...presentation,
+      renderedMembers:
+        arranged.group.collapsed ||
+        (workingShelfEnabled && presentation.working && !workingShelfExpanded)
+          ? routeThreadOnly(arranged.members, routeRowThreadKey)
+          : arranged.members,
+    };
+  });
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
@@ -607,11 +622,21 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
-    ...threadGroups.flatMap((group) => group.renderedMembers),
+    ...threadGroups
+      .filter((group) => !workingShelfEnabled || !group.working)
+      .flatMap((group) => group.renderedMembers),
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
+    ...threadGroups
+      .filter(
+        (group) =>
+          workingShelfEnabled &&
+          group.working &&
+          (workingShelfExpanded || group.renderedMembers.length > 0),
+      )
+      .flatMap((group) => group.renderedMembers),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
@@ -996,6 +1021,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroupByScopeKey,
     projectScopeItems: lookupProjectScopeItems,
   } = useSidebarLookups();
+  const sensoneoFilter = useUiStateStore((state) => state.sensoneoFilter);
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -1187,6 +1213,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const threads = useQuietThreadShells();
   const storedThreadGroups = useSidebarThreadGroups();
+  const sharedGroupsNotice = useSharedThreadGroupsNotice();
+  const canEditSharedGroups = useSharedThreadGroupsEditable();
   const [groupDrop, setGroupDrop] = useState<SidebarGroupDropTarget | null>(null);
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
   const [groupReorder, setGroupReorder] = useState<{
@@ -1277,7 +1305,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const scopedProjectKeys = sensoneoProjectScope(
+    projects,
+    sensoneoFilter,
+    revealWidensScope ? null : chosenScopeProjectKeys,
+  );
   const threadSearch = useThreadSearch(
     connectedEnvironmentIds,
     threadSearchQuery,
@@ -1441,10 +1473,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
+      ? (scopedProjectGroups.length === 0
+          ? // An archived project keeps a folder for its active threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
+        ).filter(
+          (group) =>
+            scopedProjectKeys === null ||
+            group.memberProjectRefs.some((ref) =>
+              scopedProjectKeys.has(`${ref.environmentId}:${ref.projectId}`),
+            ),
+        )
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
@@ -1752,7 +1791,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const coSettlingKeys = new Set(threadKeys);
     for (const threadKey of threadKeys) {
       const thread = threadByKeyRef.current.get(threadKey);
-      if (!thread || thread.settledOverride === "settled") continue;
+      if (!thread || thread.settledOverride === "settled" || thread.queuedSettlement != null)
+        continue;
       attemptSettle(scopeThreadRef(thread.environmentId, thread.id), { coSettlingKeys });
     }
   };
@@ -1870,7 +1910,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const groupDropAtPointer = (point: { x: number; y: number }) => {
     const list = threadListRef.current;
     const sourceKey = contextDragKeyRef.current;
-    if (list === null || sourceKey === null || pointerOutsideThreadList(point)) return null;
+    if (
+      !canEditSharedGroups ||
+      list === null ||
+      sourceKey === null ||
+      pointerOutsideThreadList(point)
+    )
+      return null;
     return findGroupDropTarget(list, point, sourceKey, groupIdByThreadKey);
   };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
@@ -2074,7 +2120,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return [];
     }
     const items: SidebarListItem[] = [];
-    for (const { group, renderedMembers } of threadGroups) {
+    for (const { group, renderedMembers } of threadGroups.filter(
+      (entry) => !workingShelfEnabled || !entry.working,
+    )) {
       items.push({ kind: "marker", marker: `group:${group.id}` });
       items.push(...rowsOf(renderedMembers, "grouped"));
     }
@@ -2085,8 +2133,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeRows = rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
-    if (workingThreads.length > 0) {
+    const workingGroups = workingShelfEnabled ? threadGroups.filter((entry) => entry.working) : [];
+    if (workingThreads.length > 0 || workingGroups.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
+      for (const { group, renderedMembers } of workingGroups) {
+        if (workingShelfExpanded || renderedMembers.length > 0) {
+          items.push({ kind: "marker", marker: `group:${group.id}` });
+          items.push(...rowsOf(renderedMembers, "grouped"));
+        }
+      }
       items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
     if (snoozedThreads.length > 0) {
@@ -2422,17 +2477,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const arranged = threadGroups.find((candidate) => candidate.group.id === groupId);
       if (!api || arranged === undefined) return;
       const settling = groupMemberShells(arranged.group.members).filter(
-        (thread) => serverConfigs.has(thread.environmentId) && thread.settledOverride !== "settled",
+        (thread) =>
+          serverConfigs.has(thread.environmentId) &&
+          thread.settledOverride !== "settled" &&
+          thread.queuedSettlement == null,
       );
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
-              { id: "rename", label: gt("Rename") },
+              { id: "rename", label: gt("Rename"), disabled: !canEditSharedGroups },
               {
                 id: "regenerate-title",
                 label: gt("Regenerate title"),
-                disabled: arranged.project === null || !canOperateThreads([arranged.project]),
+                disabled:
+                  !canEditSharedGroups ||
+                  arranged.project === null ||
+                  !canOperateThreads([arranged.project]),
               },
               {
                 id: "settle-all",
@@ -2440,7 +2501,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 separatorBefore: true,
                 disabled: settling.length === 0 || !canOperateThreads(settling),
               },
-              { id: "release", label: gt("Release all threads") },
+              { id: "release", label: gt("Release all threads"), disabled: !canEditSharedGroups },
             ],
             position,
             source,
@@ -2593,8 +2654,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const thread = threadByKeyRef.current.get(threadKey);
         return thread ? [thread] : [];
       });
+      const queuedSettlingThreads = selectedThreads.filter(
+        (thread) => thread.queuedSettlement != null,
+      );
       const settlingThreads = selectedThreads.filter(
-        (thread) => thread.settledOverride !== "settled",
+        (thread) => thread.settledOverride !== "settled" && thread.queuedSettlement == null,
       );
       const canSnoozeSelection = selectedThreads.every(
         (thread) =>
@@ -2635,6 +2699,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               label: gt("Settle ({count})", { count }),
               disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads),
             },
+            ...(queuedSettlingThreads.length > 0
+              ? [
+                  {
+                    id: "cancel-queued-settle",
+                    label: gt("Cancel queued settle"),
+                    disabled: !canOperateThreads(queuedSettlingThreads),
+                  },
+                ]
+              : []),
             ...(canSnoozeSelection
               ? [
                   {
@@ -2693,7 +2766,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   );
                   return current && current.settledOverride !== "settled" ? [current] : [];
                 })
-              : selectedThreads;
+              : clicked.value === "cancel-queued-settle"
+                ? queuedSettlingThreads
+                : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (clicked.value !== "mark-unread" && !checkThreadOperations(actionTargets)) return;
       if (clicked.value?.startsWith("snooze:")) {
@@ -2762,6 +2837,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (toast) toastManager.add(toast);
+        return;
+      }
+      if (clicked.value === "cancel-queued-settle") {
+        for (const thread of queuedSettlingThreads)
+          attemptSettle(scopeThreadRef(thread.environmentId, thread.id));
+        clearSelection();
         return;
       }
       if (clicked.value === "settle") {
@@ -2962,6 +3043,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
+                settleQueued: thread.queuedSettlement != null,
+                canQueueSettle:
+                  readEnvironmentSupportsQueuedSettlement(thread.environmentId) &&
+                  threadNeedsQueuedSettlement(thread),
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
@@ -3315,6 +3400,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
+              categoryFilter={
+                <SensoneoFilterButton
+                  onChange={() => {
+                    clearSelection();
+                    scrollSidebarToTop(sidebarContentRef.current);
+                  }}
+                />
+              }
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <Combobox
@@ -3549,6 +3642,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {sharedGroupsNotice ? (
+              <p role="status" className="px-2 pt-1 text-xs text-sidebar-muted-foreground">
+                {sharedGroupsNotice}
+              </p>
+            ) : null}
           </SidebarGroup>
         }
       >
@@ -3904,7 +4002,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           const groupIndex = groupIds.indexOf(item.marker.slice("group:".length));
                           const arranged = threadGroups[groupIndex];
                           if (arranged === undefined) continue;
-                          const { group, members, project } = arranged;
+                          const { group } = arranged;
                           if (insertionBefore === group.id) {
                             items.push(<SidebarThreadGroupInsertionLine key="group-insertion" />);
                           }
@@ -3912,14 +4010,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarThreadGroupHeader
                               key={item.marker}
                               group={group}
-                              memberCount={members.length}
-                              project={
-                                project === null
-                                  ? null
-                                  : (projectByKey.get(
-                                      `${project.environmentId}:${project.projectId}`,
-                                    ) ?? null)
-                              }
+                              status={arranged.status}
                               dragging={dragState !== null}
                               isDropTarget={
                                 groupDrop?.kind === "group" && groupDrop.id === group.id
@@ -4015,7 +4106,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 marker="working-header"
                                 className="mt-auto"
                                 label={gt("Working", { $context: "sidebar section" })}
-                                count={workingThreads.length}
+                                count={
+                                  workingThreads.length +
+                                  threadGroups
+                                    .filter((group) => group.working)
+                                    .reduce((count, group) => count + group.workingCount, 0)
+                                }
                                 toggle={{
                                   expanded: workingShelfExpanded,
                                   onToggle: toggleWorkingShelf,

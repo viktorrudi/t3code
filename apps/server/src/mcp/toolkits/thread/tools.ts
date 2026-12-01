@@ -33,7 +33,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs exactly one of `snoozedUntil` or `snoozeCondition` (a linked PR approval/comment or Jira ticket comment, when enabled for the project). Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs exactly one of `snoozedUntil` or `snoozeCondition` (a linked PR approval/comment or Jira ticket comment, when enabled for the project). Settling this thread queues settlement until its work and follow-ups finish successfully. queue_settle arms this behavior explicitly; cancel_queued_settle cancels only the request. Failed or interrupted work leaves it active.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -43,6 +43,8 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "snooze",
       "unsnooze",
       "settle",
+      "queue_settle",
+      "cancel_queued_settle",
       "unsettle",
       "archive",
       "unarchive",

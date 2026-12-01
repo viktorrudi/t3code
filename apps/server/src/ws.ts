@@ -1,3 +1,4 @@
+import * as PreparedUpdates from "./preparedUpdates/PreparedUpdates.ts";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -286,6 +287,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
+import * as SharedThreadGroups from "./personal/SharedThreadGroups.ts";
 import * as ThreadGroupTitles from "./orchestration-v2/personal/ThreadGroupTitles.ts";
 import * as JiraIssues from "./personal/JiraIssues.ts";
 import * as JiraThreadLinks from "./personal/JiraThreadLinks.ts";
@@ -1530,6 +1532,7 @@ export const layerWsRpc = (
       const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
       const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
       const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
+      const sharedThreadGroups = yield* SharedThreadGroups.SharedThreadGroups;
       const threadGroupTitles = yield* ThreadGroupTitles.ThreadGroupTitles;
       const threadTickets = yield* ThreadTickets.ThreadTickets;
       const deployTargets = yield* DeployTargets.DeployTargets;
@@ -1562,6 +1565,7 @@ export const layerWsRpc = (
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+      const preparedUpdates = yield* PreparedUpdates.PreparedUpdates;
       const npmRelease = yield* NpmRelease.NpmRelease;
       const config = yield* ServerConfig.ServerConfig;
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
@@ -2696,6 +2700,10 @@ export const layerWsRpc = (
         [WS_METHODS.providerInstallCancel]: (input) => providerInstallation.cancel(input),
         [WS_METHODS.providerInstallSubscribe]: (input) => providerInstallation.subscribe(input),
         [WS_METHODS.providerInstallRemove]: (input) => providerInstallation.remove(input),
+        [WS_METHODS.serverPreparedUpdateStatus]: () => preparedUpdates.status,
+        [WS_METHODS.serverRequestPreparedUpdate]: (input) => preparedUpdates.request(input),
+        [WS_METHODS.serverCancelPreparedUpdate]: (input) =>
+          preparedUpdates.cancel(input.operationId),
         [WS_METHODS.serverUpdateServer]: (input) => serverSelfUpdate.update(input),
         [WS_METHODS.serverGetNpmRelease]: (input) => npmRelease.get(input),
         [WS_METHODS.serverUpdateServerWithProgress]: (input) =>
@@ -3081,6 +3089,14 @@ export const layerWsRpc = (
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
+        [WS_METHODS.sharedThreadGroupsSubscribe]: () =>
+          sharedThreadGroups.changes.pipe(Stream.mapError(SharedThreadGroups.clientError)),
+        [WS_METHODS.sharedThreadGroupsEdit]: (input) =>
+          sharedThreadGroups.edit(input).pipe(Effect.mapError(SharedThreadGroups.clientError)),
+        [WS_METHODS.sharedThreadGroupsImport]: (input) =>
+          sharedThreadGroups
+            .importGroups(input)
+            .pipe(Effect.mapError(SharedThreadGroups.clientError)),
         [WS_METHODS.threadGroupsGenerateTitle]: (input) => threadGroupTitles.generate(input),
         [WS_METHODS.threadTicketsSetLink]: (input) => jiraLinks.set(input),
         [WS_METHODS.threadTicketsSubscribe]: (_input) => threadTickets.changes,
@@ -3631,6 +3647,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+    const preparedUpdates = yield* PreparedUpdates.PreparedUpdates;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const issues = yield* IssueService.IssueService;
@@ -3724,6 +3741,7 @@ export const layer = Layer.unwrap(
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+              Layer.provide(Layer.succeed(PreparedUpdates.PreparedUpdates, preparedUpdates)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),

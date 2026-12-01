@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./state/thread-group-status": {
+      "types": "./src/state/threadGroupStatus.ts",
+      "default": "./src/state/threadGroupStatus.ts"
+    },
+    "./state/shared-thread-groups": {
+      "types": "./src/state/sharedThreadGroups.ts",
+      "default": "./src/state/sharedThreadGroups.ts"
+    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"
@@ -660,6 +668,10 @@
     "./environment-history": {
       "types": "./src/environmentHistory.ts",
       "default": "./src/environmentHistory.ts"
+    },
+    "./sensoneo-filter": {
+      "types": "./src/sensoneoFilter.ts",
+      "default": "./src/sensoneoFilter.ts"
     }
   },
   "scripts": {

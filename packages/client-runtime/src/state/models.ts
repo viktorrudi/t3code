@@ -185,6 +185,10 @@ export interface EnvironmentThreadShell {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly archivedAt: string | null;
+  readonly queuedSettlement?: {
+    readonly requestId: import("@t3tools/contracts").CommandId;
+    readonly requestedAt: string;
+  } | null;
   readonly settledOverride: "settled" | "active" | null;
   readonly settledAt: string | null;
   readonly unsettledAt: string | null;
@@ -345,6 +349,13 @@ export function presentThreadShell(
     createdAt: iso(thread.createdAt),
     updatedAt,
     archivedAt: nullableIso(thread.archivedAt),
+    queuedSettlement:
+      thread.queuedSettlement == null
+        ? null
+        : {
+            requestId: thread.queuedSettlement.requestId,
+            requestedAt: thread.queuedSettlement.requestedAt,
+          },
     settledOverride: thread.settledOverride,
     settledAt: nullableIso(thread.settledAt),
     unsettledAt: nullableIso(thread.unsettledAt ?? null),

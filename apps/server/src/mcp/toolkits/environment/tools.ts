@@ -1,4 +1,11 @@
 import {
+  PreparedUpdateStatus,
+  PreparedUpdateOperation,
+  PreparedUpdateRequest,
+  PreparedUpdateCancel,
+} from "@t3tools/contracts";
+import * as PreparedUpdates from "../../../preparedUpdates/PreparedUpdates.ts";
+import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
@@ -67,4 +74,42 @@ const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update"
   }),
   success: Schema.Struct(PreferenceFields),
 }).annotate(Tool.Destructive, true);
-export const EnvironmentToolkit = Toolkit.make(EnvironmentReadTool, EnvironmentPreferencesTool);
+const PreparedUpdateReadTool = Tool.make("t3_environment_prepared_update", {
+  ...shared,
+  dependencies: [...shared.dependencies, PreparedUpdates.PreparedUpdates],
+  description:
+    "Read the exact prepared custom build and durable installation status on this environment. An upstream announcement alone is not an installable offer.",
+  parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  success: PreparedUpdateStatus,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const PreparedUpdateRequestTool = Tool.make("t3_environment_prepared_update_request", {
+  ...shared,
+  dependencies: [...shared.dependencies, PreparedUpdates.PreparedUpdates],
+  description:
+    "Request installation of the exact prepared build when all environment work, including this turn, finishes. Full-access caller only. Returns a durable operation; never shuts down during this tool call.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...PreparedUpdateRequest.fields,
+  }),
+  success: PreparedUpdateOperation,
+}).annotate(Tool.Destructive, true);
+const PreparedUpdateCancelTool = Tool.make("t3_environment_prepared_update_cancel", {
+  ...shared,
+  dependencies: [...shared.dependencies, PreparedUpdates.PreparedUpdates],
+  description:
+    "Cancel the named pending prepared update before the supervisor starts cutover. Full-access caller only; destructive installation phases must finish recovery.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...PreparedUpdateCancel.fields,
+  }),
+  success: PreparedUpdateOperation,
+}).annotate(Tool.Destructive, true);
+export const EnvironmentToolkit = Toolkit.make(
+  EnvironmentReadTool,
+  EnvironmentPreferencesTool,
+  PreparedUpdateReadTool,
+  PreparedUpdateRequestTool,
+  PreparedUpdateCancelTool,
+);
