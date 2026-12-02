@@ -97,8 +97,9 @@ it.effect("a partial handoff write keeps new work fenced until the unclaimed lea
     yield* Effect.scoped(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        for (const table of ["runs", "subagents", "runtime_requests"])
+        for (const table of ["runs", "runtime_requests"])
           yield* sql.unsafe(`CREATE TABLE orchestration_v2_projection_${table} (status TEXT)`);
+        yield* sql`CREATE TABLE orchestration_v2_projection_subagents (status TEXT, completion_delivery_state TEXT)`;
         yield* sql`CREATE TABLE orchestration_v2_projection_provider_threads (payload_json TEXT)`;
         yield* sql`CREATE TABLE orchestration_v2_effect_outbox (status TEXT)`;
         yield* Effect.gen(function* () {
