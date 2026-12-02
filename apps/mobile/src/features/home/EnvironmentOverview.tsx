@@ -109,7 +109,7 @@ function EnvironmentRow({
   const { themeAppearance } = useAppearancePreferences();
   const muted = themeAppearance === "dark" ? "#8b8b90" : "#737378";
   const machine = resolveEnvironmentMachineKind(entry.serverConfig);
-  const battery = sidebarBattery(snapshot, machine);
+  const battery = sidebarBattery(snapshot, entry.serverConfig?.environment.platform.machine);
   const Battery = battery?.charging ? IconBatteryCharging : IconBattery;
   const percent = (value: number | null) => (value === null ? "?" : `${value}%`);
   const tickets = useAtomValue(jiraThreadAnnotationsAtom).get(id);
@@ -292,7 +292,7 @@ export function EnvironmentOverview({ visible = true }: { readonly visible?: boo
   );
   if (!presentations.size) return null;
   return (
-    <View className="px-4 py-3">
+    <View className="px-5 py-3">
       <SidebarUsageSummary />
       <View className="mt-3 border-t border-border pt-2">
         <Text className="py-2 text-xs font-t3-medium text-foreground-muted">

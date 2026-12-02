@@ -34,7 +34,7 @@ vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/EnvironmentMachineSymbol", () => ({
   EnvironmentMachineSymbol: () => null,
-  ENVIRONMENT_MACHINE_SYMBOLS: {},
+  ENVIRONMENT_MACHINE_MENU_SYMBOLS: {},
 }));
 vi.mock("../../components/ui/Menu", () => ({
   Menu: ({

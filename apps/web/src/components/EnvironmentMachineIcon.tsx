@@ -39,6 +39,16 @@ function MacStudioIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function AgentsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <LucideLike {...props}>
+      <path d="M12 6V2.5" />
+      <rect width="16" height="11" x="4" y="6" rx="2.5" />
+      <path d="M9 10.5v2M15 10.5v2M2 21h20" />
+    </LucideLike>
+  );
+}
+
 const ICON_BY_KIND: Record<EnvironmentMachineKind, FunctionComponent<LucideProps>> = {
   server: ServerIcon,
   cloud: CloudIcon,
@@ -47,6 +57,7 @@ const ICON_BY_KIND: Record<EnvironmentMachineKind, FunctionComponent<LucideProps
   laptop: LaptopIcon,
   "mac-mini": MacMiniIcon,
   "mac-studio": MacStudioIcon,
+  agents: AgentsIcon,
 };
 
 export const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = {
@@ -57,6 +68,7 @@ export const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, str
   laptop: msg("Laptop"),
   "mac-mini": msg("Mini PC"),
   "mac-studio": msg("Workstation"),
+  agents: msg("AI agents"),
 };
 
 export function environmentMachineIcon(

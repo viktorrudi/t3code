@@ -53,7 +53,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import {
   EnvironmentMachineSymbol,
-  ENVIRONMENT_MACHINE_SYMBOLS,
+  ENVIRONMENT_MACHINE_MENU_SYMBOLS,
 } from "../../components/EnvironmentMachineSymbol";
 import { Menu } from "../../components/ui/Menu";
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
@@ -950,7 +950,7 @@ function TaskForm({
                     id: target.environmentId,
                     title: target.label,
                     image:
-                      ENVIRONMENT_MACHINE_SYMBOLS[
+                      ENVIRONMENT_MACHINE_MENU_SYMBOLS[
                         resolveEnvironmentMachineKind(target.serverConfig)
                       ],
                     state: target.environmentId === environmentId ? "on" : undefined,

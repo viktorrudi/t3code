@@ -11,6 +11,13 @@ export const ENVIRONMENT_MACHINE_SYMBOLS = {
   laptop: "laptopcomputer",
   "mac-mini": "macmini",
   "mac-studio": "macstudio",
+  agents: "machine.agents",
+} as const satisfies Record<EnvironmentMachineKind, AppSymbolName>;
+
+/** Native iOS menus draw only SF Symbols, so the custom-drawn kind borrows the closest one. */
+export const ENVIRONMENT_MACHINE_MENU_SYMBOLS = {
+  ...ENVIRONMENT_MACHINE_SYMBOLS,
+  agents: "brain",
 } as const satisfies Record<EnvironmentMachineKind, AppSymbolName>;
 
 const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = {
@@ -21,6 +28,7 @@ const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = 
   laptop: msg("Laptop"),
   "mac-mini": msg("Mini PC"),
   "mac-studio": msg("Workstation"),
+  agents: msg("AI agents"),
 };
 
 export function EnvironmentMachineSymbol(props: {
