@@ -37,6 +37,7 @@ import {
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
+import { ToggleGroup, Toggle } from "~/components/ui/toggle-group";
 import { ReleaseOverview } from "./ReleaseOverview";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
@@ -546,7 +547,12 @@ export function IssuesPage() {
               {error.message}
             </p>
           ))}
-        <ReleaseOverview entries={deliveryRows} onSelect={selectEntry} />
+        <ReleaseOverview
+          entries={deliveryRows}
+          onSelect={selectEntry}
+          refreshing={list.isPending}
+          onRefresh={list.refresh}
+        />
         {[...shown]
           .filter(([, page]) => Object.keys(page.nextCursors).length > 0)
           .map(([environmentId]) => (
@@ -758,35 +764,23 @@ export function IssuesPage() {
 
           <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
             <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
-              <div className="flex items-center gap-1">
-                <Button
-                  size="xs"
-                  variant={deliveryView ? "ghost-muted" : "secondary"}
-                  onClick={() => updateSearch({ delivery: undefined })}
+              <div className="flex items-center gap-2">
+                <ToggleGroup
+                  value={[deliveryView ? "releases" : "tickets"]}
+                  onValueChange={(values) => {
+                    if (values[0])
+                      updateSearch({ delivery: values[0] === "releases" ? true : undefined });
+                  }}
+                  aria-label={gt("Issues")}
                 >
-                  <T>List</T>
-                </Button>
-                <Button
-                  size="xs"
-                  variant={deliveryView ? "secondary" : "ghost-muted"}
-                  onClick={() => updateSearch({ delivery: true })}
-                >
-                  <T>Releases</T>
-                </Button>
+                  <Toggle value="tickets">
+                    <T>Tickets</T>
+                  </Toggle>
+                  <Toggle value="releases">
+                    <T>Releases</T>
+                  </Toggle>
+                </ToggleGroup>
               </div>
-              {deliveryView ? (
-                <div className="flex justify-end">
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={gt("Refresh issues")}
-                    onClick={list.refresh}
-                    disabled={list.isPending}
-                  >
-                    <RefreshIcon size="md" refreshing={list.isPending} />
-                  </Button>
-                </div>
-              ) : null}
               {deliveryView ? null : (
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">

@@ -13,6 +13,10 @@ import {
   ArrowUpIcon,
   HourglassIcon,
   CheckIcon,
+  CircleCheckIcon,
+  GitCommitHorizontalIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   CircleHelpIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
@@ -23,9 +27,12 @@ import { Fragment, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
+import { ToggleGroup, Toggle } from "../ui/toggle-group";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "../ui/table";
 import { Button } from "../ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuRadioGroup, MenuRadioItem } from "../ui/menu";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
+import { RefreshIcon } from "../ui/refresh-icon";
 import type { IssueRowTarget } from "./IssueRow";
 
 type Mark = JiraDeliverySection["main"];
@@ -54,13 +61,17 @@ function EvidenceMark({ mark, target = false }: { mark: Mark; target?: boolean }
                         ? gt("Last observed evidence; current coverage is not verified")
                         : gt("Coverage unknown");
   const Icon =
-    mark.state === "verified" || mark.state === "verified-later" || mark.state === "found"
-      ? CheckIcon
-      : mark.state === "missing"
-        ? XIcon
-        : mark.state === "deploying"
-          ? ArrowUpIcon
-          : CircleHelpIcon;
+    mark.state === "verified"
+      ? CircleCheckIcon
+      : mark.state === "found"
+        ? GitCommitHorizontalIcon
+        : mark.state === "verified-later"
+          ? CheckIcon
+          : mark.state === "missing"
+            ? XIcon
+            : mark.state === "deploying"
+              ? ArrowUpIcon
+              : CircleHelpIcon;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -69,14 +80,17 @@ function EvidenceMark({ mark, target = false }: { mark: Mark; target?: boolean }
             role="img"
             aria-label={label}
 
-            className={`inline-flex size-6 items-center justify-center rounded ${target ? "border border-border" : ""} ${mark.state === "verified" ? "text-success-foreground" : mark.state === "missing" ? "text-destructive" : "text-muted-foreground"}`}
+            className={`inline-flex size-6 items-center justify-center rounded ${target ? "border border-border" : ""} ${mark.state === "verified" ? "bg-success/15 text-success-foreground" : mark.state === "missing" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {mark.state === "other" || mark.state === "pending" ? (
               "·"
             ) : mark.state === "partial" ? (
               `${mark.covered}/${mark.expected}`
             ) : (
-              <Icon aria-hidden className="size-3.5" />
+              <Icon
+                aria-hidden
+                className={mark.state === "verified" ? "size-4 stroke-3" : "size-3.5"}
+              />
             )}
           </span>
         }
@@ -187,7 +201,11 @@ function PullRequests({
 export function ReleaseOverview({
   entries,
   onSelect,
+  refreshing,
+  onRefresh,
 }: {
+  refreshing: boolean;
+  onRefresh: () => void;
   entries: readonly EnvironmentIssueEntry[];
   onSelect: (entry: IssueRowTarget) => void;
 }) {
@@ -224,6 +242,7 @@ export function ReleaseOverview({
       /* Storage can be unavailable. */
     }
   };
+  const [sectionOverrides, setSectionOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments: sources } = useEnvironments();
@@ -415,16 +434,19 @@ export function ReleaseOverview({
   return (
     <div data-release-overview className="flex flex-col gap-5">
       <div className="flex items-center gap-1">
-        {["RET", "DRSI", "GRE"].map((id) => (
-          <Button
-            key={id}
-            size="sm"
-            variant={project === id ? "secondary" : "ghost-muted"}
-            onClick={() => setProject(id)}
-          >
-            {id}
-          </Button>
-        ))}
+        <ToggleGroup
+          value={[project]}
+          onValueChange={(values) => {
+            if (values[0]) setProject(values[0]);
+          }}
+          aria-label={gt("Project")}
+        >
+          {["RET", "DRSI", "GRE"].map((id) => (
+            <Toggle key={id} value={id}>
+              {id}
+            </Toggle>
+          ))}
+        </ToggleGroup>
         <div className="flex-1" />
         <Menu>
           <MenuTrigger
@@ -454,24 +476,6 @@ export function ReleaseOverview({
           </PopoverTrigger>
           <PopoverPopup>
             <div className="space-y-3 text-xs">
-              <p className="font-medium">
-                <T>Running now</T>
-              </p>
-              {envKeys.map((env, index) => {
-                const mark = tickets
-                  .flatMap((entry) => entry.jiraWork?.delivery ?? [])
-                  .map((section) => section.environments[env])
-                  .find((mark) => mark?.occupantRelease);
-                return (
-                  <div key={env} className="flex justify-between gap-4">
-                    <span>{envs[index]}</span>
-                    <span>
-                      {mark?.occupantRelease ?? "?"} ·{" "}
-                      <code>{mark?.revision?.slice(0, 8) ?? "?"}</code>
-                    </span>
-                  </div>
-                );
-              })}
               <p className="text-muted-foreground">
                 <T>
                   Squares mark the target. Checks match the last fetched main. Branch tips may be
@@ -481,7 +485,46 @@ export function ReleaseOverview({
             </div>
           </PopoverPopup>
         </Popover>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt("Refresh issues")}
+          onClick={onRefresh}
+          disabled={refreshing}
+        >
+          <RefreshIcon size="md" refreshing={refreshing} />
+        </Button>
       </div>
+      {project !== "GRE" ? (
+        <div className="overflow-hidden rounded-lg border border-border/70 bg-card/40">
+          <Table aria-label={gt("Running now")}>
+            <TableHeader>
+              <TableRow>
+                {envs.map((env) => (
+                  <TableHead key={env}>{env}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow>
+                {envKeys.map((env) => {
+                  const mark = tickets
+                    .flatMap((entry) => entry.jiraWork?.delivery ?? [])
+                    .map((section) => section.environments[env])
+                    .find((mark) => mark?.occupantRelease);
+                  return (
+                    <TableCell key={env}>
+                      <span className="font-mono text-sm font-medium">
+                        {mark?.occupantRelease ?? "?"}
+                      </span>
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      ) : null}
       {tickets.some((entry) => entry.jiraWork?.delivery?.some((section) => section.sourceStale)) ? (
         <p
           role="status"
@@ -547,23 +590,26 @@ export function ReleaseOverview({
               section.activity.length > 0 ||
               Object.values(section.environments).some((mark) => mark.occupantRelease === release),
           );
-        const collapsed = canFold && !expanded.has(sectionId);
+        const collapsed = sectionOverrides.get(sectionId) ?? canFold;
         return (
           <section key={release}>
             <div className="mb-1 flex items-center gap-2 px-2">
               <h2 className="text-sm font-medium">
-                {canFold ? (
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    aria-expanded={!collapsed}
-                    onClick={() => toggle(sectionId)}
-                  >
-                    {collapsed ? "›" : "⌄"} {release}
-                  </Button>
-                ) : (
-                  release
-                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={!collapsed}
+                  onClick={() =>
+                    setSectionOverrides((old) => new Map(old).set(sectionId, !collapsed))
+                  }
+                >
+                  {collapsed ? (
+                    <ChevronRightIcon aria-hidden className="size-3.5" />
+                  ) : (
+                    <ChevronDownIcon aria-hidden className="size-3.5" />
+                  )}
+                  {gt("Release {release}", { release })}
+                </Button>
               </h2>
               {rows[0]?.section.activity?.map((activity) => (
                 <Button
@@ -630,7 +676,12 @@ export function ReleaseOverview({
                     aria-expanded={expanded.has(`${project}:${release}`)}
                     onClick={() => toggle(`${project}:${release}`)}
                   >
-                    › <CheckIcon aria-hidden className="size-3" />{" "}
+                    {expanded.has(`${project}:${release}`) ? (
+                      <ChevronDownIcon aria-hidden className="size-3.5" />
+                    ) : (
+                      <ChevronRightIcon aria-hidden className="size-3.5" />
+                    )}{" "}
+                    <CircleCheckIcon aria-hidden className="size-3 text-success-foreground" />{" "}
                     {
                       rows.filter(({ section }) =>
                         ["verified", "verified-later"].includes(
@@ -653,8 +704,12 @@ export function ReleaseOverview({
             onClick={() => toggle(`${project}:unassigned`)}
             aria-expanded={expanded.has(`${project}:unassigned`)}
           >
-            {expanded.has(`${project}:unassigned`) ? "⌄" : "›"} <T>Unassigned</T>{" "}
-            {tickets.filter((entry) => !entry.jiraWork?.release).length}
+            {expanded.has(`${project}:unassigned`) ? (
+              <ChevronDownIcon aria-hidden className="size-3.5" />
+            ) : (
+              <ChevronRightIcon aria-hidden className="size-3.5" />
+            )}{" "}
+            <T>Unassigned</T> {tickets.filter((entry) => !entry.jiraWork?.release).length}
           </Button>
           {expanded.has(`${project}:unassigned`)
             ? tickets.filter((entry) => !entry.jiraWork?.release).map((entry) => row(entry))
