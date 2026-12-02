@@ -109,6 +109,49 @@ const noSpawn = ChildProcessSpawner.make(() =>
 const encodeCredentials = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 it.layer(layerTest)("CodexDriver", (it) => {
+  it.effect.each([
+    { shadow: false, signedIn: false },
+    { shadow: false, signedIn: true },
+    { shadow: true, signedIn: false },
+    { shadow: true, signedIn: true },
+  ])("monitors only signed-in disabled native homes (%j)", ({ shadow, signedIn }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-disabled-codex-" });
+      const shared = NodePath.join(temp, "shared");
+      const accountHome = shadow ? NodePath.join(temp, "shadow") : shared;
+      yield* fs.makeDirectory(accountHome, { recursive: true });
+      if (signedIn) yield* fs.writeFileString(NodePath.join(accountHome, "auth.json"), "{}");
+      const homes: unknown[] = [];
+      const instance = yield* CodexDriver.create({
+        instanceId: ProviderInstanceId.make("disabled-native"),
+        displayName: "Disabled native",
+        enabled: false,
+        environment: [],
+        config: {
+          ...CodexDriver.defaultConfig(),
+          homePath: shared,
+          shadowHomePath: shadow ? accountHome : "",
+        },
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            if (ChildProcess.isStandardCommand(command) && command.args.includes("app-server"))
+              homes.push(command.options.env?.CODEX_HOME);
+            return PlatformError.badArgument({
+              module: "ChildProcessSpawner",
+              method: "spawn",
+              description: "The fixture has no executable",
+            });
+          }),
+        ),
+      );
+      yield* instance.snapshot.streamChanges.pipe(Stream.take(1), Stream.runDrain);
+      expect(homes).toEqual(signedIn ? [accountHome] : []);
+      expect((yield* instance.snapshot.getSnapshot).enabled).toBe(false);
+    }),
+  );
   const checkManagedAccount = (replacementTiming: "unchanged" | "during-probe") =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("restored-managed-account");

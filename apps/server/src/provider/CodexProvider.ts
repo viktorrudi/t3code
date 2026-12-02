@@ -1026,6 +1026,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
   > = probeCodexAppServerProvider,
   environment?: NodeJS.ProcessEnv,
   managedAuth?: ServerProvider["auth"],
+  { readUsageWhenDisabled = false }: { readonly readUsageWhenDisabled?: boolean } = {},
 ): Effect.fn.Return<
   ServerProviderDraft,
   ServerSettingsError,
@@ -1035,7 +1036,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const emptyModels = emptyCodexModelsFromSettings(codexSettings);
 
-  if (!codexSettings.enabled) {
+  if (!codexSettings.enabled && !readUsageWhenDisabled) {
     return buildServerProvider({
       presentation: CODEX_PRESENTATION,
       enabled: false,
@@ -1094,6 +1095,9 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         version,
         status: "error",
         auth: { status: "unknown" },
+        ...(readUsageWhenDisabled
+          ? { usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }) }
+          : {}),
         message: installed
           ? `Codex app-server provider probe failed: ${error.message}.`
           : `Could not start Codex CLI (\`${codexSettings.binaryPath}\`). Check Settings → Providers → Codex → Binary path on the server.` +
@@ -1117,6 +1121,9 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         status: "error",
         auth: { status: "unknown" },
         message: "Timed out while checking Codex app-server provider status.",
+        ...(readUsageWhenDisabled
+          ? { usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }) }
+          : {}),
       },
     });
   }

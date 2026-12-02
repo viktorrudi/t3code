@@ -72,6 +72,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   }) => Effect.Effect<void>;
   readonly refreshInterval?: Duration.Input;
   readonly refreshOnInterval?: boolean | ((snapshot: ServerProvider) => boolean);
+  readonly refreshWhileDisabled?: Effect.Effect<boolean>;
   readonly checkProviderOnSettingsChange?: (previous: Settings, next: Settings) => boolean;
 }): Effect.fn.Return<
   ManagedServerProvider,
@@ -238,10 +239,19 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
                 ...probedSnapshot,
                 auth: { ...probedSnapshot.auth, label: usageAuthLabel ?? undefined },
               };
+        const retainedDisabledAccount =
+          !probedSnapshot.enabled &&
+          input.refreshWhileDisabled &&
+          probedSnapshot.auth.status === "unknown" &&
+          usageLimits !== undefined &&
+          usageLimits === state.snapshot.usageLimits;
+        const accountProbe = retainedDisabledAccount
+          ? { ...labeledProbe, auth: state.snapshot.auth, installed: state.snapshot.installed }
+          : labeledProbe;
         const snapshot = withUsageLimits(
           workspaceId && !probedSnapshot.auth.workspaceId
-            ? { ...labeledProbe, auth: { ...labeledProbe.auth, workspaceId } }
-            : labeledProbe,
+            ? { ...accountProbe, auth: { ...accountProbe.auth, workspaceId } }
+            : accountProbe,
           usageLimits,
         );
         return [
@@ -302,10 +312,13 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     return yield* applySnapshot(nextSettings, { forceRefresh: true });
   });
 
+  const canRefresh = (snapshot: ServerProvider) =>
+    snapshot.enabled ? Effect.succeed(true) : (input.refreshWhileDisabled ?? Effect.succeed(false));
+
   const refreshUsage = Effect.fn("ManagedServerProvider.refreshUsage")(function* () {
     const { snapshot } = yield* Ref.get(snapshotStateRef);
     if (
-      !snapshot.enabled ||
+      !(yield* canRefresh(snapshot)) ||
       !snapshot.usageLimits ||
       snapshot.usageLimits.unavailable?.reason === "unsupported"
     )
@@ -349,7 +362,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     deferFailure: boolean,
   ) {
     const { snapshot } = yield* Ref.get(snapshotStateRef);
-    if (!snapshot.enabled) return;
+    if (!(yield* canRefresh(snapshot))) return;
     if (!needsUsageRecovery(snapshot) || !input.checkUsageLimits) {
       if (needsProviderRefresh(snapshot)) {
         yield* applySnapshotBase(yield* input.getSettings, { forceRefresh: true, deferFailure });
@@ -370,10 +383,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
 
   const shouldRefreshOnInterval = Effect.gen(function* () {
     const state = yield* Ref.get(snapshotStateRef);
-    // A disabled instance has nothing to probe; a periodic check would only
-    // republish a snapshot that differs in checkedAt.
     if (
-      !state.snapshot.enabled ||
+      !(yield* canRefresh(state.snapshot)) ||
       (!needsUsageRecovery(state.snapshot) && !needsProviderRefresh(state.snapshot))
     ) {
       return false;

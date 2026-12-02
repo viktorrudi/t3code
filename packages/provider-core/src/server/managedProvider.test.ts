@@ -14,6 +14,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -143,6 +144,94 @@ const enrichedSnapshotSecond: ServerProvider = {
 };
 
 describe("makeManagedServerProvider", () => {
+  it.effect("refreshes disabled account usage only when the driver opts in", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        for (const allow of [false, true]) {
+          const calls = yield* Ref.make(0);
+          const disabled = {
+            ...refreshedSnapshot,
+            enabled: false,
+            status: "disabled" as const,
+            usageLimits: { checkedAt: refreshedSnapshot.checkedAt, windows: [] },
+          };
+          const provider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+            getSettings: Effect.succeed({ enabled: false }),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: () => false,
+            initialSnapshot: () => Effect.succeed(disabled),
+            checkProvider: Ref.update(calls, (n) => n + 1).pipe(Effect.as(disabled)),
+            refreshWhileDisabled: Effect.succeed(allow),
+            refreshOnInterval: false,
+          });
+          yield* provider.streamChanges.pipe(Stream.take(1), Stream.runDrain);
+          const before = yield* Ref.get(calls);
+          yield* provider.refreshUsage!;
+          assert.strictEqual(yield* Ref.get(calls), before + (allow ? 1 : 0));
+          assert.strictEqual((yield* provider.getSnapshot).enabled, false);
+        }
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+  it.effect.each([false, true])(
+    "retries disabled quota failures on the interval (first: %s)",
+    (failFirst) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* Queue.unbounded<ServerProvider>();
+          const calls = yield* Ref.make(0);
+          const good = {
+            ...refreshedSnapshot,
+            enabled: false,
+            status: "disabled" as const,
+            auth: { status: "authenticated" as const, email: "same@example.com" },
+            usageLimits: {
+              checkedAt: refreshedSnapshot.checkedAt,
+              windows: [
+                { id: "session", kind: "session" as const, label: "Session", usedPercent: 42 },
+              ],
+            },
+          };
+          const failed = {
+            ...good,
+            auth: { status: "unknown" as const },
+            installed: false,
+            usageLimits: {
+              checkedAt: refreshedSnapshotSecond.checkedAt,
+              windows: [],
+              unavailable: { reason: "probeFailed" as const },
+            },
+          };
+          const provider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+            getSettings: Effect.succeed({ enabled: false }),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: () => false,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Ref.updateAndGet(calls, (n) => n + 1).pipe(
+              Effect.map((n) => (n === (failFirst ? 1 : 2) ? failed : good)),
+            ),
+            refreshWhileDisabled: Effect.succeed(true),
+            refreshInterval: "1 second",
+          });
+          yield* provider.streamChanges.pipe(
+            Stream.runForEach((snapshot) => Queue.offer(updates, snapshot)),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Queue.take(updates);
+          yield* TestClock.adjust("1 second");
+          const next = yield* Queue.take(updates);
+          assert.strictEqual(next.enabled, false);
+          assert.strictEqual(next.usageLimits?.windows[0]?.usedPercent, 42);
+          assert.strictEqual(next.auth.email, "same@example.com");
+          yield* TestClock.adjust("1 second");
+          const recovered = yield* Queue.take(updates);
+          assert.strictEqual(recovered.usageLimits?.windows[0]?.usedPercent, 42);
+          assert.strictEqual(yield* Ref.get(calls), 3);
+        }),
+      ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
   it.effect("invalidates cached usage and queues one refresh behind an in-flight refresh", () =>
     Effect.scoped(
       Effect.gen(function* () {

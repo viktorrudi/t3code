@@ -270,10 +270,25 @@ export const CodexDriver: ProviderDriver<
 
     // Kick the TTL-gated manifest refresh in the background and classify with the in-memory
     // manifest, so a slow or hung fetch never delays the provider check.
+    const hasLocalCredentials = fileSystem
+      .exists(
+        pathService.join(homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath, "auth.json"),
+      )
+      .pipe(Effect.orElseSucceed(() => false));
     const checkProvider = modelCatalog.refreshInBackground.pipe(
       Effect.andThen(
         Effect.zipWith(
-          checkCodexProviderStatus(effectiveConfig, undefined, processEnv),
+          Effect.gen(function* () {
+            // Disabled accounts may report quotas without becoming runnable.
+            const readUsageWhenDisabled = !enabled && (yield* hasLocalCredentials);
+            return yield* checkCodexProviderStatus(
+              effectiveConfig,
+              undefined,
+              processEnv,
+              undefined,
+              { readUsageWhenDisabled },
+            );
+          }),
           currentCatalog,
           (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
           { concurrent: true },
@@ -296,6 +311,7 @@ export const CodexDriver: ProviderDriver<
           (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
         ),
       checkProvider,
+      refreshWhileDisabled: hasLocalCredentials,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
