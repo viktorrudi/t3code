@@ -19,18 +19,17 @@ import {
   ChevronRightIcon,
   CircleHelpIcon,
   MessageSquareIcon,
-  MoreHorizontalIcon,
   SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
 import { Fragment, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import { useClientSettings } from "~/hooks/useSettings";
-import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "../ui/table";
 import { Button } from "../ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuRadioGroup, MenuRadioItem } from "../ui/menu";
+import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 import { RefreshIcon } from "../ui/refresh-icon";
 import type { IssueRowTarget } from "./IssueRow";
@@ -297,6 +296,22 @@ export function ReleaseOverview({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1">
+            {entry.assignees.map((assignee) => (
+              <Tooltip key={assignee.login}>
+                <TooltipTrigger
+                  render={
+                    <span
+                      role="img"
+                      aria-label={assignee.name ?? assignee.login}
+                      className="shrink-0"
+                    />
+                  }
+                >
+                  <PullRequestActorAvatar actor={assignee} />
+                </TooltipTrigger>
+                <TooltipPopup>{assignee.name ?? assignee.login}</TooltipPopup>
+              </Tooltip>
+            ))}
             <button
               type="button"
               className="min-w-0 flex-1 truncate text-left text-xs focus-visible:outline focus-visible:outline-ring"
@@ -468,23 +483,7 @@ export function ReleaseOverview({
             </MenuRadioGroup>
           </MenuPopup>
         </Menu>
-        <Popover>
-          <PopoverTrigger
-            render={<Button size="icon-sm" variant="ghost" aria-label={gt("Release details")} />}
-          >
-            <MoreHorizontalIcon aria-hidden className="size-4" />
-          </PopoverTrigger>
-          <PopoverPopup>
-            <div className="space-y-3 text-xs">
-              <p className="text-muted-foreground">
-                <T>
-                  Squares mark the target. Checks match the last fetched main. Branch tips may be
-                  out of date; RET Mirror uses the source mapping.
-                </T>
-              </p>
-            </div>
-          </PopoverPopup>
-        </Popover>
+
         <Button
           size="icon-sm"
           variant="ghost"
@@ -669,27 +668,29 @@ export function ReleaseOverview({
                     section.environments[section.target]?.state ?? "",
                   ),
                 ) ? (
-                  <Button
-                    variant="ghost-muted"
-                    size="xs"
-                    aria-label={gt("Show verified tickets")}
-                    aria-expanded={expanded.has(`${project}:${release}`)}
-                    onClick={() => toggle(`${project}:${release}`)}
-                  >
-                    {expanded.has(`${project}:${release}`) ? (
-                      <ChevronDownIcon aria-hidden className="size-3.5" />
-                    ) : (
-                      <ChevronRightIcon aria-hidden className="size-3.5" />
-                    )}{" "}
-                    <CircleCheckIcon aria-hidden className="size-3 text-success-foreground" />{" "}
-                    {
-                      rows.filter(({ section }) =>
-                        ["verified", "verified-later"].includes(
-                          section.environments[section.target]?.state ?? "",
-                        ),
-                      ).length
-                    }
-                  </Button>
+                  <div className="flex justify-center pt-2 pb-1">
+                    <Button
+                      variant="ghost-muted"
+                      size="xs"
+                      aria-label={gt("Show verified tickets")}
+                      aria-expanded={expanded.has(`${project}:${release}`)}
+                      onClick={() => toggle(`${project}:${release}`)}
+                    >
+                      {expanded.has(`${project}:${release}`) ? (
+                        <ChevronDownIcon aria-hidden className="size-3.5" />
+                      ) : (
+                        <ChevronRightIcon aria-hidden className="size-3.5" />
+                      )}{" "}
+                      <CircleCheckIcon aria-hidden className="size-3 text-success-foreground" />{" "}
+                      {
+                        rows.filter(({ section }) =>
+                          ["verified", "verified-later"].includes(
+                            section.environments[section.target]?.state ?? "",
+                          ),
+                        ).length
+                      }
+                    </Button>
+                  </div>
                 ) : null}
               </>
             ) : null}

@@ -4,11 +4,12 @@ import type {
   JiraTicketWork,
   JiraWorkPullRequest,
 } from "@t3tools/contracts";
-import { MessageSquareIcon } from "lucide-react";
+import { ChevronRightIcon, ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { TicketDeployBadge } from "../threadTickets/ThreadTicketChips";
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import { Button } from "../ui/button";
 
 export function JiraIssueWork({
@@ -88,50 +89,114 @@ export function JiraIssueWork({
         ) : null}
       </div>
       {!compact && work.delivery?.length ? (
-        <div className="space-y-2">
-          {work.delivery.map((section) => (
-            <div
-              key={section.release}
-              className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
-            >
-              <span>{section.release}</span>
-              {[
-                { name: gt("Main"), mark: section.main },
-                { name: gt("Release"), mark: section.source },
-                { name: gt("Mirror"), mark: section.mirror },
-              ]
-                .filter((stage) => stage.name !== gt("Release") || ticketKey.startsWith("RET-"))
-                .map((stage) => (
-                  <span key={stage.name}>
-                    {stage.name} · {evidenceLabel(stage.mark.state)}{" "}
-                    {stage.mark.revision ? <code>{stage.mark.revision.slice(0, 8)}</code> : null}
-                  </span>
-                ))}
-              {Object.entries(section.environments)
-                .filter(([, mark]) => mark.revision)
-                .map(([env, mark]) => (
-                  <span key={env}>
-                    {ticketKey.startsWith("DRSI-")
-                      ? ({ DEV: "DEVL", QA: "TEST", UAT: "STAG" }[env as "DEV" | "QA" | "UAT"] ??
-                        env)
-                      : env}{" "}
-                    · {mark.occupantRelease} · {evidenceLabel(mark.state)} ·{" "}
-                    <code>{mark.revision?.slice(0, 8)}</code>
-                    {mark.covered === undefined ? null : ` · ${mark.covered}/${mark.expected}`}
-                    {mark.url ? (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        render={<a href={mark.url} target="_blank" rel="noopener noreferrer" />}
-                      >
-                        <T>Run</T>
-                      </Button>
-                    ) : null}
-                  </span>
-                ))}
+        <Collapsible>
+          <CollapsibleTrigger
+            className="group/release-details"
+            render={<Button size="xs" variant="ghost-muted" />}
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3.5 group-aria-expanded/release-details:rotate-90"
+            />
+            <T>Release details</T>
+          </CollapsibleTrigger>
+          <CollapsiblePanel animate={false}>
+            <div className="space-y-3 pt-2">
+              {work.delivery
+                .toSorted(
+                  (a, b) => Number(b.release === work.release) - Number(a.release === work.release),
+                )
+                .map((section) => {
+                  const stages = [
+                    { key: "main", name: gt("Main"), mark: section.main },
+                    ...(ticketKey.startsWith("RET-")
+                      ? [{ key: "source", name: gt("Release"), mark: section.source }]
+                      : []),
+                    { key: "mirror", name: gt("Mirror"), mark: section.mirror },
+                    ...Object.entries(section.environments)
+                      .filter(([, mark]) => mark.revision)
+                      .map(([env, mark]) => ({
+                        key: env,
+                        name: ticketKey.startsWith("DRSI-")
+                          ? ({ DEV: "DEVL", QA: "TEST", UAT: "STAG" }[
+                              env as "DEV" | "QA" | "UAT"
+                            ] ?? env)
+                          : env,
+                        mark,
+                      })),
+                  ];
+                  return (
+                    <section key={section.release} className="rounded-md border border-border p-3">
+                      <Collapsible defaultOpen={section.release === work.release}>
+                        <h4 className="text-xs font-medium">
+                          <CollapsibleTrigger
+                            className="group/release-proof"
+                            render={<Button size="xs" variant="ghost-muted" />}
+                          >
+                            <ChevronRightIcon
+                              aria-hidden
+                              className="size-3.5 group-aria-expanded/release-proof:rotate-90"
+                            />
+                            {gt("Release {release}", { release: section.release })}
+                          </CollapsibleTrigger>
+                        </h4>
+                        <CollapsiblePanel animate={false}>
+                          <dl className="space-y-2 pt-2">
+                            {stages.map(({ key, name, mark }) => (
+                              <div
+                                key={key}
+                                className="grid grid-cols-[4rem_minmax(0,1fr)_auto] items-start gap-x-3 text-xs"
+                              >
+                                <dt className="text-muted-foreground">
+                                  {name}
+                                  {mark.occupantRelease ? (
+                                    <span className="block font-mono text-2xs">
+                                      {mark.occupantRelease}
+                                    </span>
+                                  ) : null}
+                                </dt>
+                                <dd className="min-w-0">
+                                  <span className="block text-muted-foreground">
+                                    {evidenceLabel(mark.state)}
+                                  </span>
+                                  {mark.revision ? (
+                                    <span className="mt-0.5 block font-mono text-2xs text-muted-foreground">
+                                      {mark.revision.slice(0, 8)}
+                                      {mark.covered === undefined
+                                        ? ""
+                                        : ` · ${mark.covered}/${mark.expected}`}
+                                    </span>
+                                  ) : null}
+                                </dd>
+                                <dd>
+                                  {mark.url ? (
+                                    <Button
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      aria-label={gt("Run")}
+                                      render={
+                                        <a
+                                          href={mark.url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                        />
+                                      }
+                                    >
+                                      <ExternalLinkIcon aria-hidden className="size-3" />
+                                    </Button>
+                                  ) : null}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </CollapsiblePanel>
+                      </Collapsible>
+                    </section>
+                  );
+                })}
             </div>
-          ))}
-        </div>
+          </CollapsiblePanel>
+        </Collapsible>
       ) : null}
       {!compact && work.fixVersions.length > 0 ? (
         <p className="text-xs text-muted-foreground">
