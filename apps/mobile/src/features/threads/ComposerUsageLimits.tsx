@@ -36,8 +36,10 @@ export function ComposerUsageLimits({
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight }}>
         {report.accounts.map((account, index) => {
           const resetCreditInput =
-            account.resetCreditInput ??
-            (account.instanceId ? { instanceId: account.instanceId } : undefined);
+            account.canRedeemResetCredit === false
+              ? undefined
+              : (account.resetCreditInput ??
+                (account.instanceId ? { instanceId: account.instanceId } : undefined));
           const driverLabel = providerClients.get(account.driver)?.label ?? account.driver;
           return (
             <AccountLimits

@@ -16,6 +16,7 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
   collectLimitAccounts,
+  providersWithLimits,
   collectExternalUsageLinks,
   collectLimitPools,
   elapsedShare,
@@ -54,6 +55,95 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
+
+it("includes disabled Codex quota accounts without offering disabled providers", () => {
+  const codex = provider({
+    enabled: false,
+    status: "disabled",
+    usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: [window] },
+  });
+  const claude = provider({ ...codex, driver: ProviderDriverKind.make("claudeAgent") });
+  expect(providersWithLimits([codex, claude])).toEqual([codex]);
+  const accounts = collectLimitAccounts(
+    new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          entry: { target: { label: "Laptop" } },
+          serverConfig: { providers: [codex, claude] },
+        },
+      ],
+    ]),
+  );
+  expect(accounts).toHaveLength(1);
+  expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(40);
+  expect(accounts[0]?.redeem).toBeNull();
+  expect(codex.enabled).toBe(false);
+  const duplicate = provider({
+    ...codex,
+    instanceId: ProviderInstanceId.make("codex_other"),
+    auth: { status: "authenticated", email: "same@example.com" },
+  });
+  const merged = collectLimitAccounts(
+    new Map([
+      [
+        EnvironmentId.make("env-a"),
+        { entry: { target: { label: "Laptop" } }, serverConfig: { providers: [duplicate] } },
+      ],
+      [
+        EnvironmentId.make("env-b"),
+        {
+          entry: { target: { label: "Desktop" } },
+          serverConfig: {
+            providers: [{ ...duplicate, instanceId: ProviderInstanceId.make("codex_local") }],
+          },
+        },
+      ],
+    ]),
+  );
+  expect(merged).toHaveLength(1);
+  expect(merged[0]?.environments).toHaveLength(2);
+});
+
+it("keeps quota credit balances independent of enabled redemption targets", () => {
+  const active = provider({
+    auth: { status: "authenticated", email: "same@example.com" },
+    usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: [window] },
+  });
+  const inactive = provider({
+    ...active,
+    instanceId: ProviderInstanceId.make("codex_other"),
+    enabled: false,
+    status: "disabled",
+    usageLimits: {
+      ...active.usageLimits!,
+      checkedAt: "2026-09-03T11:30:00.000Z",
+      resetCredits: { availableCount: 1, nextCreditId: "credit-1" },
+    },
+  });
+  const accounts = collectLimitAccounts(
+    new Map([
+      [
+        EnvironmentId.make("env-a"),
+        { entry: { target: { label: "Laptop" } }, serverConfig: { providers: [active] } },
+      ],
+      [
+        EnvironmentId.make("env-b"),
+        { entry: { target: { label: "Desktop" } }, serverConfig: { providers: [inactive] } },
+      ],
+    ]),
+  );
+  expect(accounts).toHaveLength(1);
+  expect(accounts[0]?.redeem).toEqual({ environmentId: "env-a", input: { instanceId: "codex" } });
+  expect(accounts[0]?.limits.resetCredits).toEqual(inactive.usageLimits?.resetCredits);
+  const report = collectProviderUsageLimits(active.instanceId, [active, inactive], [], now);
+  expect(report?.accounts[0]?.resetCreditInput).toEqual({ instanceId: "codex" });
+  expect(report?.accounts[0]?.canRedeemResetCredit).toBe(true);
+  const disabled = collectProviderUsageLimits(inactive.instanceId, [inactive], [], now);
+  expect(disabled?.accounts[0]?.canRedeemResetCredit).toBe(false);
+  expect(disabled?.accounts[0]?.resetCreditInput).toBeUndefined();
+  expect(disabled?.accounts[0]?.limits.resetCredits).toEqual(inactive.usageLimits?.resetCredits);
+});
 
 describe("new thread model fallback", () => {
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
@@ -1658,7 +1748,13 @@ describe("/usage-limits", () => {
     expect(
       collectProviderUsageLimits(
         selected.instanceId,
-        [provider({ enabled: false, usageLimits: limits })],
+        [
+          provider({
+            driver: ProviderDriverKind.make("claudeAgent"),
+            enabled: false,
+            usageLimits: limits,
+          }),
+        ],
         [],
         now,
       ),

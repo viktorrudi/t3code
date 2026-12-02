@@ -578,6 +578,33 @@ it.layer(
   Layer.mergeAll(layerTestNodeServices, ServerSettingsModule.layerTest(), layerTestHttpClient),
 )("ProviderRegistry", (it) => {
   describe("checkCodexProviderStatus", () => {
+    it.effect("reads disabled Codex quota without enabling execution", () =>
+      Effect.gen(function* () {
+        const status = yield* checkCodexProviderStatus(
+          { ...defaultCodexSettings, enabled: false },
+          () =>
+            Effect.succeed(
+              makeCodexProbeSnapshot({
+                nativeUsage: true,
+                rateLimits: {
+                  snapshot: {
+                    planType: "pro",
+                    primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: 2e9 },
+                  },
+                  resetCredits: null,
+                },
+              }),
+            ),
+          undefined,
+          undefined,
+          { readUsageWhenDisabled: true },
+        );
+        assert.strictEqual(status.enabled, false);
+        assert.strictEqual(status.status, "disabled");
+        assert.strictEqual(status.auth.status, "authenticated");
+        assert.strictEqual(status.usageLimits?.windows[0]?.usedPercent, 42);
+      }),
+    );
     it.effect("uses the app-server account and model list for provider status", () =>
       Effect.gen(function* () {
         const status = yield* checkCodexProviderStatus(defaultCodexSettings, () =>

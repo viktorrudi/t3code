@@ -158,12 +158,15 @@ function cursorUsageWindowRank(id: string): number {
   return rank < 0 ? CURSOR_USAGE_WINDOWS.length : rank;
 }
 
+const isUsageAccount = (provider: ServerProvider) =>
+  provider.enabled || provider.driver === "codex";
+
 export function providersWithLimits(
   providers: readonly ServerProvider[],
 ): readonly ServerProvider[] {
   return providers.filter(
     (provider) =>
-      provider.enabled &&
+      isUsageAccount(provider) &&
       provider.installed &&
       isProviderAvailable(provider) &&
       provider.usageLimits !== undefined,
@@ -297,6 +300,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
   const hubRedeems = new Map<string, LimitAccount>();
+  const nativeRedeems = new Map<string, NonNullable<LimitAccount["redeem"]>>();
   const planSources = new Map<string, LimitAccount>();
   const merge = (key: string, next: LimitAccount) => {
     // Prefer hub redemption to clear its routing cooldown too; displayed balance still follows the freshest read.
@@ -308,6 +312,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     ) {
       hubRedeems.set(key, next);
     }
+    if (next.redeem && "instanceId" in next.redeem.input) nativeRedeems.set(key, next.redeem);
     const previousCredit = creditSources.get(key);
     if (
       next.limits.resetCredits &&
@@ -357,7 +362,11 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       sourceLabel: environments.length > 0 ? null : (previous.sourceLabel ?? next.sourceLabel),
       redeem:
         hubRedeems.get(key)?.redeem ??
-        (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
+        (creditSource
+          ? creditSource.environments.length > 0
+            ? (creditSource.redeem ?? nativeRedeems.get(key) ?? null)
+            : creditSource.redeem
+          : (winner.redeem ?? previous.redeem ?? next.redeem)),
       limits: {
         ...winner.limits,
         ...(creditSource?.limits.resetCredits
@@ -368,9 +377,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   };
   const resolveKey = accountKeyResolver(
     [...presentations.values()].flatMap((presentation) => [
-      ...(presentation.serverConfig?.providers ?? [])
-        .filter((provider) => provider.enabled)
-        .map(nativeReport),
+      ...(presentation.serverConfig?.providers ?? []).filter(isUsageAccount).map(nativeReport),
       ...(presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) => source.accounts),
     ]),
   );
@@ -387,7 +394,9 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         accentColor: provider.accentColor,
         environments: [{ environmentId, label }],
         sourceLabel: null,
-        redeem: { environmentId, input: { instanceId: provider.instanceId } },
+        redeem: provider.enabled
+          ? { environmentId, input: { instanceId: provider.instanceId } }
+          : null,
         limits: provider.usageLimits,
       });
     }
@@ -847,13 +856,13 @@ export function collectProviderUsageLimits(
   const selected = providers.find((provider) => provider.instanceId === instanceId);
   if (!selected || !hasProviderUsageLimits(selected.driver, providers, sources)) return null;
   const resolveKey = accountKeyResolver([
-    ...providers.filter((provider) => provider.enabled).map(nativeReport),
+    ...providers.filter(isUsageAccount).map(nativeReport),
     ...sources.flatMap((source) => source.accounts),
   ]);
   type NativeSnapshot = { provider: ServerProvider; limits: ServerProviderUsageLimits };
   const nativeByAccount = new Map<
     string,
-    { usage: NativeSnapshot; credits: NativeSnapshot | null }
+    { usage: NativeSnapshot; credits: NativeSnapshot | null; redeem: ProviderInstanceId | null }
   >();
   for (const provider of providersWithLimits(providers)) {
     if (provider.driver !== selected.driver || !provider.usageLimits) continue;
@@ -877,6 +886,7 @@ export function collectProviderUsageLimits(
     nativeByAccount.set(key, {
       usage: providerWins ? snapshot : previous.usage,
       credits,
+      redeem: provider.enabled ? provider.instanceId : (previous?.redeem ?? null),
     });
   }
   const native = [...nativeByAccount.values()];
@@ -891,6 +901,7 @@ export function collectProviderUsageLimits(
   for (const {
     usage: { provider, limits },
     credits,
+    redeem,
   } of native) {
     const key = resolveKey(nativeReport(provider));
     const hubCredits = sources
@@ -912,6 +923,7 @@ export function collectProviderUsageLimits(
       (!credits ||
         Date.parse(hubCredits.account.usageLimits.checkedAt) >
           Date.parse(credits.limits.checkedAt));
+    const redeemTarget = credits?.provider.enabled ? credits.provider.instanceId : redeem;
     const shownCredits = showHubCredits
       ? hubCredits.account.usageLimits.resetCredits
       : credits?.limits.resetCredits;
@@ -928,7 +940,10 @@ export function collectProviderUsageLimits(
               accountId: hubCredits.account.id,
               creditId: hubCreditId,
             }
-          : { instanceId: credits?.provider.instanceId ?? provider.instanceId },
+          : redeemTarget
+            ? { instanceId: redeemTarget }
+            : undefined,
+      canRedeemResetCredit: !!(hubCreditId || redeemTarget),
       ...(provider.displayName ? { displayName: provider.displayName } : {}),
       ...(provider.accentColor ? { accentColor: provider.accentColor } : {}),
       ...(provider.auth.email ? { email: provider.auth.email } : {}),
