@@ -433,6 +433,7 @@ const make = Effect.gen(function* () {
                 host: project.host,
                 scope: project.scope,
                 state: input.state,
+                ticketOnly: input.ticketOnly,
                 limit,
                 query: input.query,
                 labels: input.labels,

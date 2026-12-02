@@ -37,6 +37,7 @@ import {
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
+import { ReleaseOverview } from "./ReleaseOverview";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
 import { IssueRow, type IssueRowTarget } from "~/components/issue/IssueRow";
@@ -195,8 +196,13 @@ export function IssuesPage() {
   const navigate = useNavigate({ from: "/issues" });
   const search = useSearch({ from: "/_chat/issues" });
   const { environments } = useEnvironments();
+  const deliveryView = search.delivery === true;
   const projects = useProjects();
   const issuesSupported = useIssuesSupported();
+  const deliverySupported = environments.some(
+    (environment) =>
+      environment.serverConfig?.environment.capabilities.jiraDeliveryOverview === true,
+  );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
 
   const capableEnvironments = environments.filter(
@@ -209,17 +215,18 @@ export function IssuesPage() {
     ),
     environmentLabels,
   );
-  const hiddenProjects = issueProjectKeys(search.hideProjects);
+  const hiddenProjects = issueProjectKeys(deliveryView ? undefined : search.hideProjects);
 
   const debouncedQuery = useDebouncedValue(search.q ?? "", 300);
   const listInput: IssueListInput = {
-    state: search.status,
-    involvement: search.who,
-    limit: PAGE_SIZE,
-    ...(search.host ? { host: search.host } : {}),
-    ...(debouncedQuery ? { query: debouncedQuery } : {}),
-    ...(search.label?.length ? { labels: search.label } : {}),
-    ...(search.assignee ? { assignee: search.assignee } : {}),
+    state: deliveryView ? "all" : search.status,
+    involvement: deliveryView ? "all" : search.who,
+    ticketOnly: deliveryView,
+    limit: deliveryView ? 200 : PAGE_SIZE,
+    ...(deliveryView ? { host: SENSONEO_JIRA_HOST } : search.host ? { host: search.host } : {}),
+    ...(!deliveryView && debouncedQuery ? { query: debouncedQuery } : {}),
+    ...(!deliveryView && search.label?.length ? { labels: search.label } : {}),
+    ...(!deliveryView && search.assignee ? { assignee: search.assignee } : {}),
     ...(search.order ? { sort: search.order } : {}),
   };
   const everyProjectHidden =
@@ -230,16 +237,23 @@ export function IssuesPage() {
     : issueListTargets(
         capableEnvironments.map((e) => e.environmentId),
         filterProjects,
-        search.hideProjects,
+        deliveryView ? undefined : search.hideProjects,
         listInput,
       );
   const list = useIssueList(targets);
   // Refreshing a list still loading would cancel it and start over, losing the scopes already read.
   useLiveRefresh(
     () => {
-      if (!list.isPending) list.reload();
+      if (
+        !list.isPending &&
+        !(deliveryView && document.activeElement?.closest("[data-release-row],[role=menu]"))
+      )
+        list.reload();
     },
-    { key: JSON.stringify(targets) },
+    {
+      key: JSON.stringify(targets),
+      ...(deliveryView ? { intervalMs: 60_000 } : {}),
+    },
   );
 
   const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
@@ -279,7 +293,7 @@ export function IssuesPage() {
   // Rows grouped per tracker account, so a tracker that cannot be read says so where its rows
   // would be, and each tracker's rows carry on from their own cursors.
   // The server names every tracker so the menu can switch hosts, but reads only the chosen one.
-  const chosenHost = search.host?.toLowerCase();
+  const chosenHost = deliveryView ? SENSONEO_JIRA_HOST : search.host?.toLowerCase();
   // A server older than `excludeProjectIds` still answers for hidden projects.
   const shown =
     chosenHost || hiddenProjects.size > 0
@@ -318,7 +332,12 @@ export function IssuesPage() {
           ]),
         )
       : held;
-  const groups = groupIssues(shown, debouncedQuery, projects, search.order ?? "updated");
+  const groups = groupIssues(
+    shown,
+    deliveryView ? "" : debouncedQuery,
+    projects,
+    search.order ?? "updated",
+  );
   const filterScopes = issueFilterScopes(
     shown,
     projects.filter((project) => !hiddenProjects.has(pullRequestProjectKey(project))),
@@ -333,6 +352,7 @@ export function IssuesPage() {
   const updateSearch = (patch: { [Key in keyof IssuesSearch]?: IssuesSearch[Key] | undefined }) => {
     const merged = { ...search, ...patch };
     const next: IssuesSearch = {
+      ...(merged.delivery ? { delivery: true } : {}),
       who: merged.who ?? search.who,
       status: merged.status ?? search.status,
       ...(merged.hideProjects?.length ? { hideProjects: merged.hideProjects } : {}),
@@ -504,159 +524,196 @@ export function IssuesPage() {
   const showTracker = groups.length > 1;
   const noneAnswered = list.answers.length === 0;
 
-  const listBody: ReactNode = !issuesSupported ? (
-    <PullRequestsUnavailableState
-      title={gt("Issues unavailable")}
-      error={gt("Update this environment's T3 Code server to browse issues.")}
-    />
-  ) : noneAnswered && list.isPending ? (
-    <PullRequestListGhost />
-  ) : noneAnswered && list.error ? (
-    <PullRequestsUnavailableState
-      error={list.error}
-      onRetry={list.retry}
-      refreshing={list.isPending}
-    />
-  ) : everyProjectHidden ? (
-    <Empty>
-      <EmptyMedia variant="icon">
-        <IssueGlyph.issue />
-      </EmptyMedia>
-      <EmptyHeader>
-        <EmptyTitle>
-          <T>Every project is hidden</T>
-        </EmptyTitle>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" onClick={() => updateSearch({ hideProjects: undefined })}>
-          <T>Show all projects</T>
-        </Button>
-      </EmptyContent>
-    </Empty>
-  ) : groups.length === 0 ? (
-    <Empty>
-      <EmptyMedia variant="icon">
-        <IssueGlyph.issue />
-      </EmptyMedia>
-      <EmptyHeader>
-        <EmptyTitle>
-          <T>No trackers to read</T>
-        </EmptyTitle>
-        <EmptyDescription>
-          <T>Add a project whose remote is on a supported tracker.</T>
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  ) : (
-    <div className="flex flex-col gap-6">
-      {list.error ? (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-surface px-3 py-2 text-xs">
-          <span>
-            <T>
-              <Var>{list.error}</Var> Showing the issues that loaded.
-            </T>
-          </span>
-          <Button size="xs" variant="outline" onClick={list.retry}>
-            <T>Retry</T>
-          </Button>
-        </div>
-      ) : null}
-      {groups.map((group) => {
-        const presentation = issueTrackerPresentation(group.tracker.tracker);
-        const showScope = new Set(group.rows.map((row) => row.scope.toLowerCase())).size > 1;
-        return (
-          <section key={issueTrackerKey(group.tracker)} className="flex flex-col gap-1">
-            <h2 className="flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground">
-              <presentation.Icon aria-hidden className="size-3.5" />
-              {presentation.providerName}
-              {presentation.providerName.toLowerCase() !== group.tracker.host ? (
-                <span className="font-normal">· {group.tracker.host}</span>
-              ) : null}
-              <span className="font-normal">
-                ·{" "}
-                {gt("{count, plural, one {{count} project} other {{count} projects}}", {
-                  count: group.tracker.projectCount,
-                })}
-              </span>
-            </h2>
-            {!group.tracker.configured ? (
-              <p className="px-3 text-sm text-muted-foreground">
-                {group.tracker.detail === null
-                  ? gt("This tracker cannot be read right now.")
-                  : issueTrackerDetailText(group.tracker.detail, resolve)}
-              </p>
-            ) : null}
-            {group.errors.map((error) => (
-              <p
-                key={`${error.environmentId}:${error.projectTitle}`}
-                className="px-3 text-xs text-destructive"
-              >
-                {error.projectTitle}: {error.message}
-              </p>
-            ))}
-            {group.tracker.configured && group.rows.length === 0 && group.errors.length === 0 ? (
-              <p className="px-3 text-sm text-muted-foreground">
-                {debouncedQuery ? (
-                  <T>Nothing matches that.</T>
-                ) : (
-                  <T>No issues under these filters.</T>
-                )}
-              </p>
-            ) : null}
-            {group.rows.map((row) => {
-              const key = issueEntryKey(row);
-              const selected =
-                renderedSurface?.kind === "issue" &&
-                renderedSurface.environmentId === row.environmentId &&
-                issueEntryKey({
-                  ...renderedSurface,
-                  host: renderedSurface.host ?? "",
-                  projectId: renderedSurface.projectId as ProjectId,
-                }) === key;
-              return (
-                <IssueRow
-                  key={`${row.environmentId}:${key}`}
-                  entry={row}
-                  selected={selected}
-                  showScope={showScope}
-                  showTracker={showTracker}
-                  {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
-                    ? { environmentLabel: environmentLabels.get(row.environmentId) }
-                    : {})}
-                  onSelect={selectEntry}
-                />
-              );
-            })}
-            {group.more.map((environmentId) => {
-              const moreFailure = held.get(environmentId)?.moreFailure ?? null;
-              return (
-                <Fragment key={environmentId}>
-                  {moreFailure === null ? null : (
-                    <p className="px-3 text-xs text-destructive">{moreFailure}</p>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost-muted"
-                    className="self-start"
-                    disabled={loadingMore !== null}
-                    onClick={() => void loadMore(environmentId, group.tracker.host)}
-                  >
-                    {loadingMore === `${environmentId} ${group.tracker.host}` ? (
-                      <T>Loading…</T>
-                    ) : moreFailure === null ? (
-                      <T>Load more</T>
-                    ) : (
-                      <T>Retry</T>
-                    )}
-                  </Button>
-                </Fragment>
-              );
-            })}
-          </section>
-        );
-      })}
-    </div>
+  const deliveryRows = [...shown].flatMap(([environmentId, page]) =>
+    page.entries.map((entry) => ({ ...entry, environmentId })),
   );
+  const listBody: ReactNode =
+    deliveryView && !deliverySupported ? (
+      <PullRequestsUnavailableState
+        title={gt("Releases unavailable")}
+        error={gt("Update this environment to browse release coverage.")}
+      />
+    ) : deliveryView && issuesSupported && !noneAnswered ? (
+      <>
+        {list.error ? <p className="text-xs text-destructive">{list.error}</p> : null}
+        {groups
+          .flatMap((group) => group.errors)
+          .map((error) => (
+            <p
+              key={`${error.environmentId}:${error.projectTitle}`}
+              className="text-xs text-destructive"
+            >
+              {error.message}
+            </p>
+          ))}
+        <ReleaseOverview entries={deliveryRows} onSelect={selectEntry} />
+        {[...shown]
+          .filter(([, page]) => Object.keys(page.nextCursors).length > 0)
+          .map(([environmentId]) => (
+            <Button
+              key={environmentId}
+              size="sm"
+              variant="ghost-muted"
+              disabled={loadingMore !== null}
+              onClick={() => void loadMore(environmentId, SENSONEO_JIRA_HOST)}
+            >
+              <T>Load more</T>
+            </Button>
+          ))}
+      </>
+    ) : !issuesSupported ? (
+      <PullRequestsUnavailableState
+        title={gt("Issues unavailable")}
+        error={gt("Update this environment's T3 Code server to browse issues.")}
+      />
+    ) : noneAnswered && list.isPending ? (
+      <PullRequestListGhost />
+    ) : noneAnswered && list.error ? (
+      <PullRequestsUnavailableState
+        error={list.error}
+        onRetry={list.retry}
+        refreshing={list.isPending}
+      />
+    ) : everyProjectHidden ? (
+      <Empty>
+        <EmptyMedia variant="icon">
+          <IssueGlyph.issue />
+        </EmptyMedia>
+        <EmptyHeader>
+          <EmptyTitle>
+            <T>Every project is hidden</T>
+          </EmptyTitle>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" onClick={() => updateSearch({ hideProjects: undefined })}>
+            <T>Show all projects</T>
+          </Button>
+        </EmptyContent>
+      </Empty>
+    ) : groups.length === 0 ? (
+      <Empty>
+        <EmptyMedia variant="icon">
+          <IssueGlyph.issue />
+        </EmptyMedia>
+        <EmptyHeader>
+          <EmptyTitle>
+            <T>No trackers to read</T>
+          </EmptyTitle>
+          <EmptyDescription>
+            <T>Add a project whose remote is on a supported tracker.</T>
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    ) : (
+      <div className="flex flex-col gap-6">
+        {list.error ? (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-surface px-3 py-2 text-xs">
+            <span>
+              <T>
+                <Var>{list.error}</Var> Showing the issues that loaded.
+              </T>
+            </span>
+            <Button size="xs" variant="outline" onClick={list.retry}>
+              <T>Retry</T>
+            </Button>
+          </div>
+        ) : null}
+        {groups.map((group) => {
+          const presentation = issueTrackerPresentation(group.tracker.tracker);
+          const showScope = new Set(group.rows.map((row) => row.scope.toLowerCase())).size > 1;
+          return (
+            <section key={issueTrackerKey(group.tracker)} className="flex flex-col gap-1">
+              <h2 className="flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground">
+                <presentation.Icon aria-hidden className="size-3.5" />
+                {presentation.providerName}
+                {presentation.providerName.toLowerCase() !== group.tracker.host ? (
+                  <span className="font-normal">· {group.tracker.host}</span>
+                ) : null}
+                <span className="font-normal">
+                  ·{" "}
+                  {gt("{count, plural, one {{count} project} other {{count} projects}}", {
+                    count: group.tracker.projectCount,
+                  })}
+                </span>
+              </h2>
+              {!group.tracker.configured ? (
+                <p className="px-3 text-sm text-muted-foreground">
+                  {group.tracker.detail === null
+                    ? gt("This tracker cannot be read right now.")
+                    : issueTrackerDetailText(group.tracker.detail, resolve)}
+                </p>
+              ) : null}
+              {group.errors.map((error) => (
+                <p
+                  key={`${error.environmentId}:${error.projectTitle}`}
+                  className="px-3 text-xs text-destructive"
+                >
+                  {error.projectTitle}: {error.message}
+                </p>
+              ))}
+              {group.tracker.configured && group.rows.length === 0 && group.errors.length === 0 ? (
+                <p className="px-3 text-sm text-muted-foreground">
+                  {debouncedQuery ? (
+                    <T>Nothing matches that.</T>
+                  ) : (
+                    <T>No issues under these filters.</T>
+                  )}
+                </p>
+              ) : null}
+              {group.rows.map((row) => {
+                const key = issueEntryKey(row);
+                const selected =
+                  renderedSurface?.kind === "issue" &&
+                  renderedSurface.environmentId === row.environmentId &&
+                  issueEntryKey({
+                    ...renderedSurface,
+                    host: renderedSurface.host ?? "",
+                    projectId: renderedSurface.projectId as ProjectId,
+                  }) === key;
+                return (
+                  <IssueRow
+                    key={`${row.environmentId}:${key}`}
+                    entry={row}
+                    selected={selected}
+                    showScope={showScope}
+                    showTracker={showTracker}
+                    {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
+                      ? { environmentLabel: environmentLabels.get(row.environmentId) }
+                      : {})}
+                    onSelect={selectEntry}
+                  />
+                );
+              })}
+              {group.more.map((environmentId) => {
+                const moreFailure = held.get(environmentId)?.moreFailure ?? null;
+                return (
+                  <Fragment key={environmentId}>
+                    {moreFailure === null ? null : (
+                      <p className="px-3 text-xs text-destructive">{moreFailure}</p>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost-muted"
+                      className="self-start"
+                      disabled={loadingMore !== null}
+                      onClick={() => void loadMore(environmentId, group.tracker.host)}
+                    >
+                      {loadingMore === `${environmentId} ${group.tracker.host}` ? (
+                        <T>Loading…</T>
+                      ) : moreFailure === null ? (
+                        <T>Load more</T>
+                      ) : (
+                        <T>Retry</T>
+                      )}
+                    </Button>
+                  </Fragment>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+    );
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -701,128 +758,159 @@ export function IssuesPage() {
 
           <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
             <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
-                  <PullRequestSearchInput
-                    value={search.q ?? ""}
-                    label={gt("Search issues")}
-                    placeholder={gt("Search issues")}
-                    busy={
-                      (search.q ?? "") !== debouncedQuery ||
-                      (debouncedQuery.length > 0 && list.isPending)
-                    }
-                    onChange={(q) => updateSearch({ q: q || undefined })}
-                    onSubmit={(q) => updateSearch({ q: q || undefined })}
-                  />
+              <div className="flex items-center gap-1">
+                <Button
+                  size="xs"
+                  variant={deliveryView ? "ghost-muted" : "secondary"}
+                  onClick={() => updateSearch({ delivery: undefined })}
+                >
+                  <T>List</T>
+                </Button>
+                <Button
+                  size="xs"
+                  variant={deliveryView ? "secondary" : "ghost-muted"}
+                  onClick={() => updateSearch({ delivery: true })}
+                >
+                  <T>Releases</T>
+                </Button>
+              </div>
+              {deliveryView ? (
+                <div className="flex justify-end">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={gt("Refresh issues")}
+                    onClick={list.refresh}
+                    disabled={list.isPending}
+                  >
+                    <RefreshIcon size="md" refreshing={list.isPending} />
+                  </Button>
                 </div>
-                <PullRequestCompactFilterMenu
-                  label={gt("Sort issues")}
-                  triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
-                  triggerLabel={gt("Sort", { $context: "verb, button that sorts a list" })}
-                  outlined
-                  value={search.order ?? "updated"}
-                  options={resolveFilterOptions(SORT_OPTIONS, resolve)}
-                  onChange={(order) =>
-                    updateSearch({ order: order === "created" ? "created" : undefined })
-                  }
-                />
-                <IssueFiltersMenu
-                  state={search.status}
-                  stateOptions={resolveFilterOptions(STATE_TABS, resolve)}
-                  onState={(status) => updateSearch({ status })}
-                  involvement={search.who}
-                  involvementOptions={resolveFilterOptions(INVOLVEMENT_TABS, resolve)}
-                  onInvolvement={(who) => updateSearch({ who })}
-                  scopes={filterScopes}
-                  labels={search.label ?? []}
-                  onLabels={(label) => updateSearch({ label })}
-                  assignee={search.assignee}
-                  onAssignee={(assignee) => updateSearch({ assignee })}
-                  projects={filterProjects}
-                  hiddenProjects={hiddenProjects}
-                  onHiddenProjects={(hideProjects) => updateSearch({ hideProjects })}
-                />
-                {[...held.values()].some((page) =>
-                  page.answer.trackers.some((tracker) => tracker.tracker === "jira"),
-                ) ? (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      size="xs"
-                      variant={
-                        search.host === SENSONEO_JIRA_HOST &&
-                        search.who === "assigned" &&
-                        search.status === "open"
-                          ? "secondary"
-                          : "ghost"
+              ) : null}
+              {deliveryView ? null : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
+                    <PullRequestSearchInput
+                      value={search.q ?? ""}
+                      label={gt("Search issues")}
+                      placeholder={gt("Search issues")}
+                      busy={
+                        (search.q ?? "") !== debouncedQuery ||
+                        (debouncedQuery.length > 0 && list.isPending)
                       }
-                      onClick={() =>
-                        updateSearch({
-                          host: SENSONEO_JIRA_HOST,
-                          who: "assigned",
-                          status: "open",
-                          assignee: undefined,
-                          label: undefined,
-                          q: undefined,
-                        })
-                      }
-                    >
-                      <T>My Jira tickets</T>
-                    </Button>
-                    {search.host === SENSONEO_JIRA_HOST ? (
+                      onChange={(q) => updateSearch({ q: q || undefined })}
+                      onSubmit={(q) => updateSearch({ q: q || undefined })}
+                    />
+                  </div>
+                  <PullRequestCompactFilterMenu
+                    label={gt("Sort issues")}
+                    triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
+                    triggerLabel={gt("Sort", { $context: "verb, button that sorts a list" })}
+                    outlined
+                    value={search.order ?? "updated"}
+                    options={resolveFilterOptions(SORT_OPTIONS, resolve)}
+                    onChange={(order) =>
+                      updateSearch({ order: order === "created" ? "created" : undefined })
+                    }
+                  />
+                  <IssueFiltersMenu
+                    state={search.status}
+                    stateOptions={resolveFilterOptions(STATE_TABS, resolve)}
+                    onState={(status) => updateSearch({ status })}
+                    involvement={search.who}
+                    involvementOptions={resolveFilterOptions(INVOLVEMENT_TABS, resolve)}
+                    onInvolvement={(who) => updateSearch({ who })}
+                    scopes={filterScopes}
+                    labels={search.label ?? []}
+                    onLabels={(label) => updateSearch({ label })}
+                    assignee={search.assignee}
+                    onAssignee={(assignee) => updateSearch({ assignee })}
+                    projects={filterProjects}
+                    hiddenProjects={hiddenProjects}
+                    onHiddenProjects={(hideProjects) => updateSearch({ hideProjects })}
+                  />
+                  {[...held.values()].some((page) =>
+                    page.answer.trackers.some((tracker) => tracker.tracker === "jira"),
+                  ) ? (
+                    <div className="flex shrink-0 items-center gap-1">
                       <Button
                         size="xs"
                         variant={
-                          search.who === "all" && search.status === "all" ? "secondary" : "ghost"
+                          search.host === SENSONEO_JIRA_HOST &&
+                          search.who === "assigned" &&
+                          search.status === "open"
+                            ? "secondary"
+                            : "ghost"
                         }
                         onClick={() =>
                           updateSearch({
-                            who: "all",
-                            status: "all",
+                            host: SENSONEO_JIRA_HOST,
+                            who: "assigned",
+                            status: "open",
                             assignee: undefined,
                             label: undefined,
+                            q: undefined,
                           })
                         }
                       >
-                        <T>Search Jira</T>
+                        <T>My Jira tickets</T>
                       </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-                <SavedViewsMenu
-                  kind={ISSUE_SAVED_VIEWS}
-                  preferences={search}
-                  onApply={(view) =>
-                    // Explicit clears replace the old list scope; the selected issue stays open.
-                    updateSearch({
-                      who: view.who,
-                      status: view.status,
-                      hideProjects: view.hideProjects,
-                      host: view.host,
-                      q: view.q,
-                      label: view.label,
-                      assignee: view.assignee,
-                      order: view.order,
-                    })
-                  }
-                />
-                {hostOptions.length > 1 ? (
-                  <FilterMenu
-                    label={gt("Filter by tracker")}
-                    value={search.host ?? ""}
-                    options={hostOptions}
-                    onChange={(host) => updateSearch({ host: host || undefined })}
+                      {search.host === SENSONEO_JIRA_HOST ? (
+                        <Button
+                          size="xs"
+                          variant={
+                            search.who === "all" && search.status === "all" ? "secondary" : "ghost"
+                          }
+                          onClick={() =>
+                            updateSearch({
+                              who: "all",
+                              status: "all",
+                              assignee: undefined,
+                              label: undefined,
+                            })
+                          }
+                        >
+                          <T>Search Jira</T>
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <SavedViewsMenu
+                    kind={ISSUE_SAVED_VIEWS}
+                    preferences={search}
+                    onApply={(view) =>
+                      // Explicit clears replace the old list scope; the selected issue stays open.
+                      updateSearch({
+                        who: view.who,
+                        status: view.status,
+                        hideProjects: view.hideProjects,
+                        host: view.host,
+                        q: view.q,
+                        label: view.label,
+                        assignee: view.assignee,
+                        order: view.order,
+                      })
+                    }
                   />
-                ) : null}
-                <Button
-                  size="icon"
-                  variant="outline"
-                  aria-label={gt("Refresh issues")}
-                  onClick={list.refresh}
-                  disabled={list.isPending}
-                >
-                  <RefreshIcon size="md" refreshing={list.isPending} />
-                </Button>
-              </div>
+                  {hostOptions.length > 1 ? (
+                    <FilterMenu
+                      label={gt("Filter by tracker")}
+                      value={search.host ?? ""}
+                      options={hostOptions}
+                      onChange={(host) => updateSearch({ host: host || undefined })}
+                    />
+                  ) : null}
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    aria-label={gt("Refresh issues")}
+                    onClick={list.refresh}
+                    disabled={list.isPending}
+                  >
+                    <RefreshIcon size="md" refreshing={list.isPending} />
+                  </Button>
+                </div>
+              )}
               {listBody}
             </WorkspacePageContainer>
           </div>

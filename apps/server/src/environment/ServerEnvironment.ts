@@ -246,6 +246,7 @@ export const make = Effect.gen(function* () {
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
       jiraThreadLinks: true,
+      jiraDeliveryOverview: true,
       sideChats: true,
       vcsBranchStatus: true,
       inlineMessageContext: true,

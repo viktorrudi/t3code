@@ -117,6 +117,7 @@ export interface IssueTrackerApi {
   readonly listIssues: (
     input: IssueScopeTarget &
       IssueInvolvementFilter & {
+        readonly ticketOnly?: boolean | undefined;
         readonly state: IssueListState;
         readonly limit: number;
         /** Free text as the tracker understands it; ignored by a tracker without `search`. */

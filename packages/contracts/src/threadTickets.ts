@@ -65,10 +65,56 @@ export const JiraWorkPullRequest = Schema.Struct({
   url: Schema.String,
   number: Schema.optional(Schema.Number),
   title: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.Literals(["open", "draft", "merged", "closed"])),
+  observedAt: Schema.optional(Schema.String),
 });
 export type JiraWorkPullRequest = typeof JiraWorkPullRequest.Type;
 
+const DeliveryMark = Schema.Struct({
+  state: Schema.Literals([
+    "verified",
+    "missing",
+    "partial",
+    "unknown",
+    "stale",
+    "deploying",
+    "approval",
+    "other",
+    "pending",
+    "found",
+    "verified-later",
+    "release-only",
+  ]),
+  observedAt: Schema.optional(Schema.String),
+  occupantRelease: Schema.optional(Schema.String),
+  covered: Schema.optional(Schema.Number),
+  expected: Schema.optional(Schema.Number),
+  revision: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+});
+export const JiraDeliverySection = Schema.Struct({
+  release: Schema.String,
+  target: Schema.String,
+  sourceStale: Schema.Boolean,
+  activity: Schema.Array(
+    Schema.Struct({
+      env: Schema.String,
+      state: Schema.Literals(["deploying", "approval"]),
+      covered: Schema.Boolean,
+      url: Schema.optional(Schema.String),
+    }),
+  ),
+  main: DeliveryMark,
+  source: DeliveryMark,
+  mirror: DeliveryMark,
+  environments: Schema.Record(Schema.String, DeliveryMark),
+});
+export type JiraDeliverySection = typeof JiraDeliverySection.Type;
+
 export const JiraTicketWork = Schema.Struct({
+  registered: Schema.optional(Schema.Boolean),
+  delivery: Schema.optional(Schema.Array(JiraDeliverySection)),
+  chats: Schema.optional(Schema.Array(Schema.Struct({ id: ThreadId, title: Schema.String }))),
   release: Schema.NullOr(Schema.String),
   deploy: Schema.optional(ThreadTicketDeploy),
   fixVersions: Schema.Array(Schema.String),

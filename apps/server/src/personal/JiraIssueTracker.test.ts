@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { ChildProcessSpawner } from "effect/process";
 import * as Effect from "effect/Effect";
 import * as UrlParams from "effect/http/UrlParams";
 import * as Option from "effect/Option";
@@ -68,12 +69,25 @@ it.effect(
         .getComments({ ...input, key: "GRE-45", cursor: "30" })
         .pipe(Effect.flip);
       expect(invalid.reason).toBe("not-found");
+      const registered = yield* tracker.listIssues({
+        ...input,
+        state: "all",
+        involvement: "all",
+        ticketOnly: true,
+      });
+      expect(registered.items.map((issue) => issue.key)).toEqual(["RET-45", "RET-46"]);
+      expect(registered.nextCursor).toBeNull();
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
           NodePath.layer,
+          Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({ string: () => Effect.succeed("") }),
           SqlitePersistence.layerMemory,
-          FileSystem.layerNoop({ readFileString: () => Effect.succeed("") }),
+          FileSystem.layerNoop({
+            readFileString: () => Effect.succeed(""),
+            readDirectory: () => Effect.succeed(["RET-45", "RET-46"]),
+            exists: () => Effect.succeed(true),
+          }),
           Layer.mock(Orchestrator.OrchestratorV2)({}),
           Layer.mock(ProjectService.ProjectService)({}),
           Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -82,6 +96,32 @@ it.effect(
           Layer.succeed(JiraClient.JiraClient, {
             configuredHost: Effect.succeed(input.host),
             execute: (request) => {
+              if (request.url.endsWith("/search/jql")) {
+                const body =
+                  request.body._tag === "Uint8Array"
+                    ? new TextDecoder().decode(request.body.body)
+                    : "";
+                const second = body.includes("nextPageToken");
+                return Effect.succeed({
+                  status: 200,
+                  origin: `https://${input.host}`,
+                  body: {
+                    issues: [
+                      {
+                        key: second ? "RET-46" : "RET-45",
+                        fields: {
+                          summary: "Export",
+                          created: "2026-11-24T10:00:00Z",
+                          updated: "2026-11-25T10:00:00Z",
+                          status: { name: "Open", statusCategory: { key: "indeterminate" } },
+                        },
+                      },
+                    ],
+                    isLast: second,
+                    ...(second ? {} : { nextPageToken: "next" }),
+                  },
+                });
+              }
               const isComments = request.url.endsWith("/comment");
               const older =
                 Option.getOrNull(UrlParams.getFirst(request.urlParams, "startAt")) === "30";

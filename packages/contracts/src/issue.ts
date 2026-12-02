@@ -301,6 +301,7 @@ export type IssueListCursors = typeof IssueListCursors.Type;
 export const ISSUE_LIST_MAX_EXCLUDED_PROJECTS = 1_000;
 
 export const IssueListInput = Schema.Struct({
+  ticketOnly: Schema.optional(Schema.Boolean),
   state: IssueListState,
   involvement: Schema.optional(IssueInvolvement),
   projectId: Schema.optional(ProjectId),

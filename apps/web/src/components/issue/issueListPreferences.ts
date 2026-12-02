@@ -15,6 +15,7 @@ import {
  * its own literal unions with this page's values.
  */
 export interface IssueListPreferences {
+  readonly delivery?: boolean | undefined;
   readonly who: IssueInvolvement;
   readonly status: IssueListState;
   /** Projects left out of the list, so a project added later shows. */
@@ -36,6 +37,7 @@ const STORAGE_KEY = "t3.issues.preferences";
 
 const BoundedPreference = Schema.String.check(Schema.isMaxLength(200));
 export const IssueListPreferencesSchema = Schema.Struct({
+  delivery: Schema.optional(Schema.Boolean),
   who: IssueInvolvement,
   status: IssueListState,
   hideProjects: Schema.optional(
@@ -59,6 +61,7 @@ function storage(): PreferenceStorage | undefined {
 
 /** Only list controls are remembered. The selected issue remains a URL and right-panel concern. */
 export function issueListPreferences(search: {
+  readonly delivery?: boolean | undefined;
   readonly who: IssueInvolvement;
   readonly status: IssueListState;
   readonly hideProjects?: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined;
@@ -69,6 +72,7 @@ export function issueListPreferences(search: {
   readonly order?: "created" | undefined;
 }): IssueListPreferences {
   return {
+    ...(search.delivery ? { delivery: true } : {}),
     who: search.who,
     status: search.status,
     ...(search.hideProjects?.length

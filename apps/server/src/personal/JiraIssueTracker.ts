@@ -4,6 +4,8 @@ import {
   type IssueTrackerApi,
   type TrackerIssueSummary,
 } from "@t3tools/source-control-core/server/IssueTracker";
+import { ChildProcessSpawner } from "effect/process";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -19,7 +21,7 @@ import * as JiraClient from "./JiraClient.ts";
 import { jiraDocument } from "./jiraDocument.ts";
 import { JIRA_DETAIL_FIELDS, jiraIssueContent } from "./jiraIssueContent.ts";
 import { httpsBrowserUrl, loadTicketWork } from "./JiraTicketWork.ts";
-import { JIRA_HOST, JIRA_PROJECTS, JIRA_TRACKER, jiraProject } from "./SensoneoJira.ts";
+import { JIRA_HOST, JIRA_PROJECTS, JIRA_TRACKER, jiraProject, ticketRoot } from "./SensoneoJira.ts";
 
 const JiraTimestamp = Schema.String.check(
   Schema.makeFilter((value) => Number.isFinite(Date.parse(value))),
@@ -69,7 +71,10 @@ const fields = "summary,created,updated,resolutiondate,status,assignee,creator,l
 const quote = (value: string) => JSON.stringify(value);
 const issueKey = (query: string) => /^(RET|GRE|DRSI|FED)-?(\d{1,9})$/iu.exec(query);
 
-export function jiraListQuery(input: Parameters<IssueTrackerApi["listIssues"]>[0]) {
+export function jiraListQuery(
+  input: Parameters<IssueTrackerApi["listIssues"]>[0],
+  registeredKeys?: readonly string[],
+) {
   const scope = JIRA_PROJECTS.find((project) => project === input.scope.toUpperCase());
   if (!scope) return null;
   const query = input.query?.trim() ?? "";
@@ -87,6 +92,7 @@ export function jiraListQuery(input: Parameters<IssueTrackerApi["listIssues"]>[0
   for (const label of input.labels ?? []) parts.push(`labels = ${quote(label)}`);
   if (key) parts.push(`key = ${quote(`${scope}-${key[2]}`)}`);
   else if (query && !projectFilter) parts.push(`text ~ ${quote(query)}`);
+  if (registeredKeys) parts.push(`key in (${registeredKeys.map(quote).join(",")})`);
   return `${parts.join(" AND ")} ORDER BY ${input.sort} DESC, key DESC`;
 }
 
@@ -125,14 +131,18 @@ function toSummary(issue: typeof JiraIssue.Type): Omit<TrackerIssueSummary, "jir
 export const make = Effect.gen(function* () {
   const jira = yield* JiraClient.JiraClient;
   const sql = yield* SqlClient.SqlClient;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projects = yield* ProjectService.ProjectService;
   const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-  const readWork = loadTicketWork().pipe(
+  const readWork = yield* loadTicketWork().pipe(
     Effect.provideService(FileSystem.FileSystem, fs),
     Effect.provideService(Path.Path, path),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.cachedWithTTL("5 seconds"),
   );
 
   const enrich = Effect.fn("JiraIssueTracker.enrich")(function* (
@@ -206,29 +216,69 @@ export const make = Effect.gen(function* () {
     return viewer.accountId;
   });
 
+  const pageCache = new Map<string, { at: number; page: typeof JiraPage.Type }>();
   const listIssues: IssueTrackerApi["listIssues"] = Effect.fn("JiraIssueTracker.list")(
     function* (input) {
-      const jql = jiraListQuery(input);
+      if (input.ticketOnly && input.scope === "FED") return { items: [], nextCursor: null };
+      let jql = jiraListQuery(input);
+      if (input.ticketOnly && jql !== null) {
+        const docs = path.join(ticketRoot(), ".my-docs");
+        const entries = yield* fs.readDirectory(docs).pipe(Effect.orElseSucceed(() => []));
+        const keys = yield* Effect.filter(
+          entries.filter((key) => jiraProject(key) === input.scope.toUpperCase()),
+          (key) =>
+            fs.exists(path.join(docs, key, "notes.md")).pipe(Effect.orElseSucceed(() => false)),
+          { concurrency: 8 },
+        );
+        if (keys.length === 0) return { items: [], nextCursor: null };
+        jql = jiraListQuery(input, keys);
+      }
       if (jql === null) return { items: [], nextCursor: null };
-      const page = yield* request(
-        "list",
-        HttpClientRequest.post("/rest/api/3/search/jql").pipe(
-          HttpClientRequest.bodyJsonUnsafe({
-            jql,
-            fields: fields.split(","),
-            maxResults: input.limit,
-            ...(input.cursor ? { nextPageToken: input.cursor } : {}),
-          }),
-        ),
-        JiraPage,
-      );
+      const readPage = Effect.fn("JiraIssueTracker.readPage")(function* (
+        cursor: string | undefined,
+      ) {
+        const cacheKey = `${jql.length}:${jql}:${input.limit}:${cursor ?? ""}`;
+        const now = yield* Clock.currentTimeMillis;
+        const cached = pageCache.get(cacheKey);
+        if (input.ticketOnly && !input.refresh && cached && now - cached.at < 300_000)
+          return cached.page;
+        const page = yield* request(
+          "list",
+          HttpClientRequest.post("/rest/api/3/search/jql").pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              jql,
+              fields: fields.split(","),
+              maxResults: input.limit,
+              ...(cursor ? { nextPageToken: cursor } : {}),
+            }),
+          ),
+          JiraPage,
+        );
+        if (input.ticketOnly) {
+          if (pageCache.size >= 64) pageCache.clear();
+          pageCache.set(cacheKey, { at: now, page });
+        }
+        return page;
+      });
+      const page = yield* readPage(input.cursor);
+      const allIssues = [...page.issues];
+      let nextCursor = page.isLast ? null : (page.nextPageToken ?? null);
+      if (input.ticketOnly) {
+        const seen = new Set<string>();
+        while (nextCursor && !seen.has(nextCursor) && allIssues.length < 2_000) {
+          seen.add(nextCursor);
+          const more = yield* readPage(nextCursor);
+          allIssues.push(...more.issues);
+          nextCursor = more.isLast ? null : (more.nextPageToken ?? null);
+        }
+      }
       const read = yield* readWork;
       const items = yield* Effect.forEach(
-        page.issues.filter((issue) => jiraProject(issue.key) === input.scope.toUpperCase()),
+        allIssues.filter((issue) => jiraProject(issue.key) === input.scope.toUpperCase()),
         (issue) => enrich(issue, read),
         { concurrency: 8 },
       );
-      return { items, nextCursor: page.isLast ? null : (page.nextPageToken ?? null) };
+      return { items, nextCursor };
     },
   );
 
