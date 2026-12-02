@@ -15,6 +15,7 @@ import {
  * its own literal unions with this page's values.
  */
 export interface IssueListPreferences {
+  /** Releases unless false, which only choosing Tickets stores. */
   readonly delivery?: boolean | undefined;
   readonly who: IssueInvolvement;
   readonly status: IssueListState;
@@ -29,6 +30,7 @@ export interface IssueListPreferences {
 }
 
 const DEFAULT_ISSUE_LIST_PREFERENCES = {
+  delivery: true,
   who: "all",
   status: "open",
 } as const satisfies IssueListPreferences;
@@ -72,7 +74,7 @@ export function issueListPreferences(search: {
   readonly order?: "created" | undefined;
 }): IssueListPreferences {
   return {
-    ...(search.delivery ? { delivery: true } : {}),
+    ...(search.delivery === undefined ? {} : { delivery: search.delivery }),
     who: search.who,
     status: search.status,
     ...(search.hideProjects?.length
@@ -92,7 +94,7 @@ export function readIssueListPreferences(): IssueListPreferences {
     if (!raw) return DEFAULT_ISSUE_LIST_PREFERENCES;
     const decoded = decodePreferences(JSON.parse(raw));
     return decoded._tag === "Some"
-      ? issueListPreferences(decoded.value)
+      ? issueListPreferences({ ...decoded.value, delivery: decoded.value.delivery ?? true })
       : DEFAULT_ISSUE_LIST_PREFERENCES;
   } catch {
     return DEFAULT_ISSUE_LIST_PREFERENCES;

@@ -27,6 +27,22 @@ describe("issuesSearchFromUrl", () => {
       ["env", "3"],
     ]);
   });
+
+  it.each([
+    ["a bare link", {}, true],
+    ["default filters", { who: "all", status: "open" }, true],
+    ["a linked issue", { tracker: "jira", scope: "RET", key: "RET-1" }, true],
+    ["a malformed tab and filter", { delivery: "maybe", who: "nobody", q: "  " }, true],
+    ["a ticket filter", { who: "assigned" }, false],
+    ["a ticket search", { q: "crash" }, false],
+    ["Tickets", { delivery: false }, false],
+    ["Tickets as text", { delivery: "false", key: "RET-1" }, false],
+    ["Releases over ticket filters", { delivery: true, who: "assigned", q: "crash" }, true],
+  ])("opens %s on the right tab", (_name, raw, delivery) => {
+    const search = issuesSearchFromUrl(raw);
+    expect(search.delivery).toBe(delivery);
+    expect(issuesSearchFromUrl({ ...search }).delivery).toBe(delivery);
+  });
 });
 
 describe("issueListTargets", () => {

@@ -117,7 +117,6 @@ function IssueRowImpl({
             environmentId={entry.environmentId}
             ticketKey={entry.key}
             work={entry.jiraWork}
-            compact
           />
         </div>
       ) : null}

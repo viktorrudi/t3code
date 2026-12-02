@@ -33,26 +33,48 @@ const projectPairs = (raw: unknown): IssuesSearch["hideProjects"] => {
   return pairs.length === 0 ? undefined : pairs.slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS);
 };
 
+/**
+ * An explicit tab wins. Without one, a link that filters the ticket list was made for Tickets, and
+ * anything else opens on Releases.
+ */
+const deliveryFromUrl = (raw: unknown, filtersTickets: boolean): boolean =>
+  raw === true || raw === "true"
+    ? true
+    : raw === false || raw === "false"
+      ? false
+      : !filtersTickets;
+
 // Every optional key is an own key, even when undefined: the router lays these over the parent
 // route's unvalidated search, where a key left out would keep its raw value.
-export const issuesSearchFromUrl = (raw: Record<string, unknown>): IssuesSearch => ({
-  delivery: raw.delivery === true || raw.delivery === "true" ? true : undefined,
-  who:
-    raw.who === "assigned" || raw.who === "authored" || raw.who === "mentioned" ? raw.who : "all",
-  status: raw.status === "closed" || raw.status === "all" ? raw.status : "open",
-  hideProjects: projectPairs(raw.hideProjects),
-  host: bounded(raw.host),
-  q: bounded(raw.q),
-  label: labels(raw.label),
-  assignee: bounded(raw.assignee),
-  order: raw.order === "created" ? "created" : undefined,
-  selectedEnvironmentId: bounded(raw.selectedEnvironmentId) as EnvironmentId | undefined,
-  selectedProjectId: bounded(raw.selectedProjectId) as ProjectId | undefined,
-  selectedHost: bounded(raw.selectedHost),
-  tracker: bounded(raw.tracker),
-  scope: bounded(raw.scope),
-  key: bounded(raw.key),
-});
+export const issuesSearchFromUrl = (raw: Record<string, unknown>): IssuesSearch => {
+  const filters = {
+    who:
+      raw.who === "assigned" || raw.who === "authored" || raw.who === "mentioned" ? raw.who : "all",
+    status: raw.status === "closed" || raw.status === "all" ? raw.status : "open",
+    hideProjects: projectPairs(raw.hideProjects),
+    host: bounded(raw.host),
+    q: bounded(raw.q),
+    label: labels(raw.label),
+    assignee: bounded(raw.assignee),
+    order: raw.order === "created" ? "created" : undefined,
+  } as const;
+  const { who, status, ...optional } = filters;
+  return {
+    delivery: deliveryFromUrl(
+      raw.delivery,
+      who !== "all" ||
+        status !== "open" ||
+        Object.values(optional).some((value) => value !== undefined),
+    ),
+    ...filters,
+    selectedEnvironmentId: bounded(raw.selectedEnvironmentId) as EnvironmentId | undefined,
+    selectedProjectId: bounded(raw.selectedProjectId) as ProjectId | undefined,
+    selectedHost: bounded(raw.selectedHost),
+    tracker: bounded(raw.tracker),
+    scope: bounded(raw.scope),
+    key: bounded(raw.key),
+  };
+};
 
 /**
  * One choice per project: projects on one repository can read different Linear teams. Scratch

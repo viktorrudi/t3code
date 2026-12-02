@@ -61,7 +61,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { issueDisplayActor } from "@t3tools/client-runtime/issue-presentation";
 import { issueStatePresentation } from "./issuePresentation";
-import { JiraIssueWork } from "./JiraIssueWork";
+import { JiraIssueDelivery } from "./JiraIssueDelivery";
 
 export interface JiraIssueComments {
   comments: ReadonlyArray<IssueComment>;
@@ -531,19 +531,17 @@ export function JiraIssueDetail({
                 {formatDueDate(jira.dueDate)}
               </PullRequestMetaRow>
             ) : null}
+            {issue.jiraWork ? (
+              <JiraIssueDelivery
+                key={issue.url}
+                environmentId={environmentId}
+                ticketKey={issue.key}
+                work={issue.jiraWork}
+                extraPullRequests={relatedThreads.data?.jiraPullRequests ?? []}
+              />
+            ) : null}
           </div>
         </div>
-
-        {issue.jiraWork ? (
-          <PullRequestSection key={`work:${issue.url}`} title={gt("Release and work")}>
-            <JiraIssueWork
-              environmentId={environmentId}
-              ticketKey={issue.key}
-              work={issue.jiraWork}
-              extraPullRequests={relatedThreads.data?.jiraPullRequests ?? []}
-            />
-          </PullRequestSection>
-        ) : null}
 
         <JiraLinkedChats
           environmentId={environmentId}

@@ -1,5 +1,11 @@
 import type { EnvironmentIssueEntry } from "@t3tools/client-runtime/issue-list";
-import type { EnvironmentId, JiraDeliverySection, JiraWorkPullRequest } from "@t3tools/contracts";
+import { issueEntryKey } from "@t3tools/client-runtime/state/issues";
+import type {
+  EnvironmentId,
+  JiraDeliverySection,
+  JiraWorkPullRequest,
+  ThreadId,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "~/state/entities";
@@ -12,102 +18,46 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
   HourglassIcon,
-  CheckIcon,
   CircleCheckIcon,
-  GitCommitHorizontalIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleHelpIcon,
   MessageSquareIcon,
   SlidersHorizontalIcon,
-  XIcon,
 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "../ui/table";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuRadioGroup, MenuRadioItem } from "../ui/menu";
 import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 import { RefreshIcon } from "../ui/refresh-icon";
+import { cn } from "~/lib/utils";
+import {
+  DELIVERY_ENVIRONMENTS,
+  deliveryBranches,
+  deliveryEnvironmentName,
+  DeliveryMarkTooltip,
+} from "./DeliveryEvidence";
 import type { IssueRowTarget } from "./IssueRow";
 
-type Mark = JiraDeliverySection["main"];
-function EvidenceMark({ mark, target = false }: { mark: Mark; target?: boolean }) {
-  const gt = useGT();
-  const label =
-    mark.state === "found"
-      ? gt("Commits found on main")
-      : mark.state === "verified-later"
-        ? gt("Verified through a later release")
-        : mark.state === "release-only"
-          ? gt("Changes found only on the release")
-          : mark.state === "pending"
-            ? gt("No commits matched to this ticket")
-            : mark.state === "deploying"
-              ? gt("Deploying")
-              : mark.state === "partial"
-                ? gt("Partial coverage")
-                : mark.state === "verified"
-                  ? gt("Verified")
-                  : mark.state === "missing"
-                    ? gt("Missing commits")
-                    : mark.state === "other"
-                      ? gt("Another release is running here")
-                      : mark.state === "stale"
-                        ? gt("Last observed evidence; current coverage is not verified")
-                        : gt("Coverage unknown");
-  const Icon =
-    mark.state === "verified"
-      ? CircleCheckIcon
-      : mark.state === "found"
-        ? GitCommitHorizontalIcon
-        : mark.state === "verified-later"
-          ? CheckIcon
-          : mark.state === "missing"
-            ? XIcon
-            : mark.state === "deploying"
-              ? ArrowUpIcon
-              : CircleHelpIcon;
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={label}
+const targetVerified = (section: JiraDeliverySection) =>
+  ["verified", "verified-later"].includes(section.environments[section.target]?.state ?? "");
+const hasTarget = (section: JiraDeliverySection) =>
+  section.target !== "none" && section.target !== "unset";
 
-            className={`inline-flex size-6 items-center justify-center rounded ${target ? "border border-border" : ""} ${mark.state === "verified" ? "bg-success/15 text-success-foreground" : mark.state === "missing" ? "text-destructive" : "text-muted-foreground"}`}
-          >
-            {mark.state === "other" || mark.state === "pending" ? (
-              "·"
-            ) : mark.state === "partial" ? (
-              `${mark.covered}/${mark.expected}`
-            ) : (
-              <Icon
-                aria-hidden
-                className={mark.state === "verified" ? "size-4 stroke-3" : "size-3.5"}
-              />
-            )}
-          </span>
-        }
-      />{" "}
-      <TooltipPopup>
-        {[
-          label,
-          mark.occupantRelease,
-          mark.revision?.slice(0, 10),
-          mark.observedAt,
-          gt("Matches the last fetched main; branch tips may be out of date"),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </TooltipPopup>
-    </Tooltip>
-  );
-}
+const FRAME_CLASS = "rounded-lg border border-border/60 bg-card/40";
+const BAND_CLASS = "flex min-h-8 flex-wrap items-center rounded-md bg-muted/40";
+// Narrow lists give the title its own line, so every release keeps the same evidence columns.
+const ROW_CLASS =
+  "relative grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center border-b border-border/40 py-1 last:border-b-0 @min-[640px]/issue-list:min-h-9 @min-[640px]/issue-list:grid-cols-[2rem_6.5rem_minmax(0,1fr)_auto]";
+const BRANCH_CELL_CLASS =
+  "flex w-8 justify-center @min-[480px]/issue-list:w-9 @min-[640px]/issue-list:w-12";
+const ENVIRONMENT_CELL_CLASS =
+  "relative flex w-7 justify-center nth-last-4:ml-1 @min-[480px]/issue-list:w-8 @min-[640px]/issue-list:w-12";
+
 function PullRequests({
   prs,
   entry,
@@ -152,7 +102,6 @@ function PullRequests({
         variant="ghost"
         size="icon-xs"
         aria-label={label}
-
         render={
           <a
             href={chosen.url}
@@ -197,8 +146,59 @@ function PullRequests({
     </Menu>
   );
 }
+function LinkedChats({
+  chats,
+  environmentId,
+}: {
+  chats: ReadonlyArray<{ readonly id: ThreadId; readonly title: string }>;
+  environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const only = chats[0];
+  if (!only) return null;
+  if (chats.length === 1)
+    return (
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={gt("Open linked chat")}
+        render={
+          <Link to="/$environmentId/$threadId" params={{ environmentId, threadId: only.id }} />
+        }
+      >
+        <MessageSquareIcon aria-hidden className="size-3.5" />
+      </Button>
+    );
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="xs" variant="ghost" aria-label={gt("Linked chats")} />}>
+        <MessageSquareIcon aria-hidden className="size-3.5" />
+        {chats.length}
+      </MenuTrigger>
+      <MenuPopup>
+        {chats.map((chat) => (
+          <MenuItem
+            key={chat.id}
+            render={
+              <Link to="/$environmentId/$threadId" params={{ environmentId, threadId: chat.id }} />
+            }
+          >
+            {chat.title}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function DisclosureIcon({ open }: { open: boolean }) {
+  const Icon = open ? ChevronDownIcon : ChevronRightIcon;
+  return <Icon aria-hidden className="size-3.5" />;
+}
+
 export function ReleaseOverview({
   entries,
+  selected,
   onSelect,
   refreshing,
   onRefresh,
@@ -206,9 +206,12 @@ export function ReleaseOverview({
   refreshing: boolean;
   onRefresh: () => void;
   entries: readonly EnvironmentIssueEntry[];
+  /** The ticket open in the detail panel. */
+  selected: EnvironmentIssueEntry | null;
   onSelect: (entry: IssueRowTarget) => void;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const [project, setProjectValue] = useState(() => {
     try {
       const v = localStorage.getItem("t3.issues.release-project");
@@ -274,9 +277,9 @@ export function ReleaseOverview({
       else next.add(id);
       return next;
     });
-  const envs = project === "DRSI" ? ["DEVL", "TEST", "STAG", "PROD"] : ["DEV", "QA", "UAT", "PROD"];
-  const envKeys = ["DEV", "QA", "UAT", "PROD"];
-  const columns = project === "RET" ? ["Main", "Release", "Mirror"] : ["Main", "Mirror"];
+  const branches = deliveryBranches(project);
+  const unassigned = tickets.filter((entry) => !entry.jiraWork?.release);
+  const unassignedId = `${project}:unassigned`;
   const row = (entry: EnvironmentIssueEntry, section?: JiraDeliverySection) => {
     const chats = visibleLinkedThreads(
       entry.jiraWork?.chats ?? [],
@@ -285,150 +288,74 @@ export function ReleaseOverview({
       hiddenKeys,
       hidingAnywhere,
     );
+    const current =
+      selected?.environmentId === entry.environmentId &&
+      issueEntryKey(selected) === issueEntryKey(entry);
     return (
       <div
+        role="row"
         data-release-row
         key={`${entry.environmentId}:${entry.key}:${section?.release}`}
-        className="flex min-h-10 items-center gap-1 border-b border-border/40 py-1 hover:bg-accent/40"
+        className={cn(ROW_CLASS, current ? "bg-accent" : "hover:bg-accent/40")}
       >
-        <div className="flex w-8 shrink-0 justify-center">
+        <div
+          role="cell"
+          className="relative z-10 row-span-2 flex justify-center @min-[640px]/issue-list:row-span-1"
+        >
           <PullRequests prs={entry.jiraWork?.pullRequests ?? []} entry={entry} />
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1">
-            {entry.assignees.map((assignee) => (
-              <Tooltip key={assignee.login}>
-                <TooltipTrigger
-                  render={
-                    <span
-                      role="img"
-                      aria-label={assignee.name ?? assignee.login}
-                      className="shrink-0"
-                    />
-                  }
-                >
-                  <PullRequestActorAvatar actor={assignee} />
-                </TooltipTrigger>
-                <TooltipPopup>{assignee.name ?? assignee.login}</TooltipPopup>
-              </Tooltip>
-            ))}
-            <button
-              type="button"
-              className="min-w-0 flex-1 truncate text-left text-xs focus-visible:outline focus-visible:outline-ring"
-              onClick={() => onSelect(entry)}
-            >
-              <span className="mr-2 font-mono text-muted-foreground">{entry.displayKey}</span>
-              {entry.title}
-            </button>
-            {chats.length === 1 ? (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Open linked chat")}
+        <div
+          role="cell"
+          className="flex min-w-0 items-center gap-1 @min-[640px]/issue-list:gap-1.5"
+        >
+          {entry.assignees.map((assignee) => (
+            <Tooltip key={assignee.login}>
+              <TooltipTrigger
                 render={
-                  <Link
-                    to="/$environmentId/$threadId"
-                    params={{ environmentId: entry.environmentId, threadId: chats[0]!.id }}
+                  <span
+                    role="img"
+                    aria-label={assignee.name ?? assignee.login}
+                    className="relative z-10 shrink-0"
                   />
                 }
               >
-                <MessageSquareIcon aria-hidden className="size-3.5" />
-              </Button>
-            ) : chats.length > 1 ? (
-              <Menu>
-                <MenuTrigger
-                  render={<Button size="xs" variant="ghost" aria-label={gt("Linked chats")} />}
-                >
-                  <MessageSquareIcon aria-hidden className="size-3.5" />
-                  {chats.length}
-                </MenuTrigger>
-                <MenuPopup>
-                  {chats.map((chat) => (
-                    <MenuItem
-                      key={chat.id}
-                      render={
-                        <Link
-                          to="/$environmentId/$threadId"
-                          params={{ environmentId: entry.environmentId, threadId: chat.id }}
-                        />
-                      }
-                    >
-                      {chat.title}
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            ) : null}
-          </div>
-          {section ? (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground @min-[640px]/issue-list:hidden">
-              {columns.map((col) => (
-                <Fragment key={col}>
-                  <span>
-                    {col === "Main" ? gt("Main") : col === "Release" ? gt("Release") : gt("Mirror")}
-                  </span>
-                  <EvidenceMark
-                    mark={
-                      col === "Main"
-                        ? section.main
-                        : col === "Release"
-                          ? section.source
-                          : section.mirror
-                    }
-                  />
-                </Fragment>
-              ))}
-              {section.target !== "none" && section.target !== "unset" ? (
-                <>
-                  <span>{envs[envKeys.indexOf(section.target)]}</span>
-                  <EvidenceMark
-                    mark={section.environments[section.target] ?? { state: "unknown" }}
-                    target
-                  />
-                  {section.activity.some(
-                    (activity) => activity.env === section.target && activity.covered,
-                  ) ? (
-                    <ArrowUpIcon
-                      role="img"
-                      aria-label={gt("Deploying")}
-                      className="size-3 text-info-foreground"
-                    />
-                  ) : null}
-                </>
-              ) : null}
-              {Object.entries(section.environments)
-                .filter(
-                  ([env, mark]) =>
-                    env !== section.target &&
-                    (mark.state === "missing" || mark.state === "partial"),
-                )
-                .map(([env, mark]) => (
-                  <Fragment key={env}>
-                    <span>{envs[envKeys.indexOf(env)]}</span>
-                    <EvidenceMark mark={mark} />
-                  </Fragment>
-                ))}
-            </div>
-          ) : null}
+                <PullRequestActorAvatar actor={assignee} />
+              </TooltipTrigger>
+              <TooltipPopup>{assignee.name ?? assignee.login}</TooltipPopup>
+            </Tooltip>
+          ))}
+          {entry.assignees.length === 0 ? <span className="size-4 shrink-0" /> : null}
+          <button
+            type="button"
+            aria-label={`${entry.displayKey} ${entry.title}`}
+            aria-current={current ? "true" : undefined}
+            className="min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+            onClick={() => onSelect(entry)}
+          >
+            <span className="block truncate font-mono text-xs text-muted-foreground">
+              {entry.displayKey}
+            </span>
+          </button>
+        </div>
+        <div
+          role="cell"
+          className="col-span-2 col-start-2 row-start-2 flex min-w-0 items-center gap-1 @min-[640px]/issue-list:col-span-1 @min-[640px]/issue-list:col-start-3 @min-[640px]/issue-list:row-start-1 @min-[640px]/issue-list:pr-3"
+        >
+          <span className="min-w-0 truncate text-xs">{entry.title}</span>
+          <span className="relative z-10 -my-1 flex shrink-0">
+            <LinkedChats chats={chats} environmentId={entry.environmentId} />
+          </span>
         </div>
         {section ? (
-          <div className="hidden items-center @min-[640px]/issue-list:flex">
-            {columns.map((col) => (
-              <div key={col} className="flex w-11 justify-center">
-                <EvidenceMark
-                  mark={
-                    col === "Main"
-                      ? section.main
-                      : col === "Release"
-                        ? section.source
-                        : section.mirror
-                  }
-                />
+          <div className="relative z-10 col-start-3 row-start-1 flex items-center @min-[640px]/issue-list:col-start-4">
+            {branches.map(({ key }) => (
+              <div role="cell" key={key} className={BRANCH_CELL_CLASS}>
+                <DeliveryMarkTooltip mark={section[key]} />
               </div>
             ))}
-            {envKeys.map((env) => (
-              <div key={env} className="flex w-12 justify-center">
-                <EvidenceMark
+            {DELIVERY_ENVIRONMENTS.map((env) => (
+              <div role="cell" key={env} className={ENVIRONMENT_CELL_CLASS}>
+                <DeliveryMarkTooltip
                   mark={section.environments[env] ?? { state: "unknown" }}
                   target={section.target === env}
                 />
@@ -436,7 +363,7 @@ export function ReleaseOverview({
                   <ArrowUpIcon
                     role="img"
                     aria-label={gt("Deploying")}
-                    className="size-3 text-info-foreground"
+                    className="absolute -top-0.5 right-0 size-3 text-info-foreground @min-[640px]/issue-list:right-1.5"
                   />
                 ) : null}
               </div>
@@ -447,7 +374,7 @@ export function ReleaseOverview({
     );
   };
   return (
-    <div data-release-overview className="flex flex-col gap-5">
+    <div data-release-overview className="flex flex-col gap-4">
       <div className="flex items-center gap-1">
         <ToggleGroup
           value={[project]}
@@ -495,34 +422,33 @@ export function ReleaseOverview({
         </Button>
       </div>
       {project !== "GRE" ? (
-        <div className="overflow-hidden rounded-lg border border-border/70 bg-card/40">
-          <Table aria-label={gt("Running now")}>
-            <TableHeader>
-              <TableRow>
-                {envs.map((env) => (
-                  <TableHead key={env}>{env}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow>
-                {envKeys.map((env) => {
-                  const mark = tickets
-                    .flatMap((entry) => entry.jiraWork?.delivery ?? [])
-                    .map((section) => section.environments[env])
-                    .find((mark) => mark?.occupantRelease);
-                  return (
-                    <TableCell key={env}>
-                      <span className="font-mono text-sm font-medium">
-                        {mark?.occupantRelease ?? "?"}
-                      </span>
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            </TableBody>
-          </Table>
-        </div>
+        <dl
+          aria-label={gt("Running now")}
+          className={cn(FRAME_CLASS, "grid grid-cols-4 divide-x divide-border/60")}
+        >
+          {DELIVERY_ENVIRONMENTS.map((env) => {
+            const occupant = tickets
+              .flatMap((entry) => entry.jiraWork?.delivery ?? [])
+              .map((section) => section.environments[env])
+              .find((mark) => mark?.occupantRelease);
+            return (
+              <div key={env} className="flex h-9 min-w-0 items-center justify-center gap-2 text-xs">
+                <dt className="text-muted-foreground">{deliveryEnvironmentName(project, env)}</dt>
+                <dd className="font-medium tabular-nums">
+                  {occupant?.url ? (
+                    <InlineButton
+                      render={<a href={occupant.url} target="_blank" rel="noopener noreferrer" />}
+                    >
+                      {occupant.occupantRelease}
+                    </InlineButton>
+                  ) : (
+                    (occupant?.occupantRelease ?? <span className="text-muted-foreground">?</span>)
+                  )}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
       ) : null}
       {tickets.some((entry) => entry.jiraWork?.delivery?.some((section) => section.sourceStale)) ? (
         <p
@@ -546,177 +472,166 @@ export function ReleaseOverview({
           </MenuPopup>
         </Menu>
       ) : null}
-      {sections.map((release) => {
-        const rows = tickets
-          .flatMap((entry) => {
-            const section = entry.jiraWork?.delivery?.find((r) => r.release === release);
-            return section ? [{ entry, section }] : [];
-          })
-          .sort((a, b) => {
-            const rank = (section: JiraDeliverySection) =>
-              section.target === "none" || section.target === "unset"
-                ? 2
-                : ["verified", "verified-later"].includes(
-                      section.environments[section.target]?.state ?? "",
-                    )
-                  ? 1
-                  : 0;
-            return (
-              rank(a.section) - rank(b.section) ||
-              a.entry.key.localeCompare(b.entry.key, undefined, { numeric: true })
+      <div className="flex flex-col gap-2">
+        {sections.map((release) => {
+          const rows = tickets
+            .flatMap((entry) => {
+              const section = entry.jiraWork?.delivery?.find((r) => r.release === release);
+              return section ? [{ entry, section }] : [];
+            })
+            .sort((a, b) => {
+              const rank = (section: JiraDeliverySection) =>
+                !hasTarget(section) ? 2 : targetVerified(section) ? 1 : 0;
+              return (
+                rank(a.section) - rank(b.section) ||
+                a.entry.key.localeCompare(b.entry.key, undefined, { numeric: true })
+              );
+            })
+            .filter(
+              ({ section }) =>
+                filter === "all" ||
+                (filter === "unverified"
+                  ? hasTarget(section) && !targetVerified(section)
+                  : [section.source, section.mirror, ...Object.values(section.environments)].some(
+                      (mark) => mark.state === "missing" || mark.state === "partial",
+                    )),
             );
-          })
-          .filter(
-            ({ section }) =>
-              filter === "all" ||
-              (filter === "unverified"
-                ? section.target !== "none" &&
-                  section.target !== "unset" &&
-                  !["verified", "verified-later"].includes(
-                    section.environments[section.target]?.state ?? "",
-                  )
-                : [section.source, section.mirror, ...Object.values(section.environments)].some(
-                    (mark) => mark.state === "missing" || mark.state === "partial",
-                  )),
-          );
-        if (!rows.length) return null;
-        const sectionId = `${project}:section:${release}`;
-        const canFold =
-          sections.indexOf(release) >= 2 &&
-          filter === "all" &&
-          !rows.some(
-            ({ section }) =>
-              section.activity.length > 0 ||
-              Object.values(section.environments).some((mark) => mark.occupantRelease === release),
-          );
-        const collapsed = sectionOverrides.get(sectionId) ?? canFold;
-        return (
-          <section key={release}>
-            <div className="mb-1 flex items-center gap-2 px-2">
-              <h2 className="text-sm font-medium">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-expanded={!collapsed}
-                  onClick={() =>
-                    setSectionOverrides((old) => new Map(old).set(sectionId, !collapsed))
-                  }
-                >
-                  {collapsed ? (
-                    <ChevronRightIcon aria-hidden className="size-3.5" />
-                  ) : (
-                    <ChevronDownIcon aria-hidden className="size-3.5" />
-                  )}
-                  {gt("Release {release}", { release })}
-                </Button>
-              </h2>
-              {rows[0]?.section.activity?.map((activity) => (
-                <Button
-                  key={`${activity.state}:${activity.env}:${activity.url ?? ""}`}
-                  size="xs"
-                  variant="ghost-muted"
-                  aria-label={
-                    activity.state === "approval" ? gt("Awaiting approval") : gt("Deploying")
-                  }
-                  render={
-                    activity.url ? (
-                      <a href={activity.url} target="_blank" rel="noopener noreferrer" />
-                    ) : undefined
-                  }
-                >
-                  {activity.state === "approval" ? (
-                    <HourglassIcon aria-hidden className="size-3" />
-                  ) : (
-                    <ArrowUpIcon aria-hidden className="size-3" />
-                  )}
-                  {envs[envKeys.indexOf(activity.env)] ?? activity.env}
-                </Button>
-              ))}
-            </div>
-            {!collapsed ? (
-              <>
-                <div className="hidden h-8 items-center text-2xs text-muted-foreground @min-[640px]/issue-list:flex">
-                  <span className="w-8 text-center">PR</span>
-                  <span className="flex-1" />
-                  {columns.map((c) => (
-                    <span className="w-11 text-center" key={c}>
-                      {c === "Main" ? gt("Main") : c === "Release" ? gt("Release") : gt("Mirror")}
-                    </span>
-                  ))}
-                  {envs.map((env) => (
-                    <span key={env} className="w-12 text-center">
-                      {env}
-                    </span>
-                  ))}
-                </div>
-                {rows
-                  .filter(
-                    ({ entry, section }) =>
-                      filter !== "all" ||
-                      expanded.has(`${project}:${release}`) ||
-                      !["verified", "verified-later"].includes(
-                        section.environments[section.target]?.state ?? "",
-                      ) ||
-                      entry.jiraWork?.pullRequests.some(
-                        (pr) => pr.state === "open" || pr.state === "draft",
-                      ),
-                  )
-                  .map(({ entry, section }) => row(entry, section))}
-                {filter === "all" &&
-                rows.some(({ section }) =>
-                  ["verified", "verified-later"].includes(
-                    section.environments[section.target]?.state ?? "",
+          if (!rows.length) return null;
+          const sectionId = `${project}:section:${release}`;
+          const verifiedId = `${project}:${release}`;
+          const verifiedCount = rows.filter(({ section }) => targetVerified(section)).length;
+          const canFold =
+            sections.indexOf(release) >= 2 &&
+            filter === "all" &&
+            !rows.some(
+              ({ section }) =>
+                section.activity.length > 0 ||
+                Object.values(section.environments).some(
+                  (mark) => mark.occupantRelease === release,
+                ),
+            );
+          const collapsed = sectionOverrides.get(sectionId) ?? canFold;
+          const shown = collapsed
+            ? []
+            : rows.filter(
+                ({ entry, section }) =>
+                  filter !== "all" ||
+                  expanded.has(verifiedId) ||
+                  !targetVerified(section) ||
+                  entry.jiraWork?.pullRequests.some(
+                    (pr) => pr.state === "open" || pr.state === "draft",
                   ),
-                ) ? (
-                  <div className="flex justify-center pt-2 pb-1">
-                    <Button
-                      variant="ghost-muted"
-                      size="xs"
-                      aria-label={gt("Show verified tickets")}
-                      aria-expanded={expanded.has(`${project}:${release}`)}
-                      onClick={() => toggle(`${project}:${release}`)}
-                    >
-                      {expanded.has(`${project}:${release}`) ? (
-                        <ChevronDownIcon aria-hidden className="size-3.5" />
-                      ) : (
-                        <ChevronRightIcon aria-hidden className="size-3.5" />
-                      )}{" "}
-                      <CircleCheckIcon aria-hidden className="size-3 text-success-foreground" />{" "}
-                      {
-                        rows.filter(({ section }) =>
-                          ["verified", "verified-later"].includes(
-                            section.environments[section.target]?.state ?? "",
-                          ),
-                        ).length
-                      }
-                    </Button>
+              );
+          return (
+            <section key={release} className={collapsed ? undefined : "mb-3"}>
+              <div role="table" aria-label={gt("Release {release}", { release })}>
+                <div role="row" className={BAND_CLASS}>
+                  <div
+                    role="columnheader"
+                    aria-colspan={3}
+                    className="flex grow items-center gap-1"
+                  >
+                    <h2>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-expanded={!collapsed}
+                        onClick={() =>
+                          setSectionOverrides((old) => new Map(old).set(sectionId, !collapsed))
+                        }
+                      >
+                        <DisclosureIcon open={!collapsed} />
+                        {gt("Release {release}", { release })}
+                      </Button>
+                    </h2>
+                    {rows[0]?.section.activity.map((activity) => {
+                      const env = deliveryEnvironmentName(project, activity.env);
+                      return (
+                        <Button
+                          key={`${activity.state}:${activity.env}:${activity.url ?? ""}`}
+                          size="xs"
+                          variant="ghost-muted"
+                          aria-label={[
+                            activity.state === "approval"
+                              ? gt("Awaiting approval")
+                              : gt("Deploying"),
+                            env,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          render={
+                            activity.url ? (
+                              <a href={activity.url} target="_blank" rel="noopener noreferrer" />
+                            ) : undefined
+                          }
+                        >
+                          {activity.state === "approval" ? (
+                            <HourglassIcon aria-hidden className="size-3" />
+                          ) : (
+                            <ArrowUpIcon aria-hidden className="size-3" />
+                          )}
+                          {env}
+                        </Button>
+                      );
+                    })}
                   </div>
-                ) : null}
-              </>
+                  {collapsed ? null : (
+                    <div className="ml-auto flex h-6 shrink-0 items-center text-3xs text-muted-foreground @min-[640px]/issue-list:text-2xs">
+                      {branches.map(({ key, label }) => (
+                        <span role="columnheader" className={BRANCH_CELL_CLASS} key={key}>
+                          <span className="truncate">{resolve(label)}</span>
+                        </span>
+                      ))}
+                      {DELIVERY_ENVIRONMENTS.map((env) => (
+                        <span role="columnheader" key={env} className={ENVIRONMENT_CELL_CLASS}>
+                          {deliveryEnvironmentName(project, env)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {shown.map(({ entry, section }) => row(entry, section))}
+              </div>
+              {!collapsed && filter === "all" && verifiedCount > 0 ? (
+                <div className="flex justify-center pt-2">
+                  <Button
+                    variant="ghost-muted"
+                    size="xs"
+                    aria-label={gt("Show verified tickets")}
+                    aria-expanded={expanded.has(verifiedId)}
+                    onClick={() => toggle(verifiedId)}
+                  >
+                    <DisclosureIcon open={expanded.has(verifiedId)} />
+                    <CircleCheckIcon aria-hidden className="size-3 text-success-foreground" />
+                    {verifiedCount}
+                  </Button>
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
+        {unassigned.length > 0 ? (
+          <section>
+            <h2 id="releases-unassigned" className={BAND_CLASS}>
+              <Button
+                variant="ghost-muted"
+                size="sm"
+                onClick={() => toggle(unassignedId)}
+                aria-expanded={expanded.has(unassignedId)}
+              >
+                <DisclosureIcon open={expanded.has(unassignedId)} />
+                <T>Unassigned</T>
+                <span className="tabular-nums">{unassigned.length}</span>
+              </Button>
+            </h2>
+            {expanded.has(unassignedId) ? (
+              <div role="table" aria-labelledby="releases-unassigned">
+                {unassigned.map((entry) => row(entry))}
+              </div>
             ) : null}
           </section>
-        );
-      })}
-      {tickets.some((entry) => !entry.jiraWork?.release) ? (
-        <section>
-          <Button
-            variant="ghost-muted"
-            size="sm"
-            onClick={() => toggle(`${project}:unassigned`)}
-            aria-expanded={expanded.has(`${project}:unassigned`)}
-          >
-            {expanded.has(`${project}:unassigned`) ? (
-              <ChevronDownIcon aria-hidden className="size-3.5" />
-            ) : (
-              <ChevronRightIcon aria-hidden className="size-3.5" />
-            )}{" "}
-            <T>Unassigned</T> {tickets.filter((entry) => !entry.jiraWork?.release).length}
-          </Button>
-          {expanded.has(`${project}:unassigned`)
-            ? tickets.filter((entry) => !entry.jiraWork?.release).map((entry) => row(entry))
-            : null}
-        </section>
-      ) : null}
+        ) : null}
+      </div>
       {tickets.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           <T>No registered tickets loaded.</T>

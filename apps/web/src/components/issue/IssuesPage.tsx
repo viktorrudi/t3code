@@ -197,7 +197,7 @@ export function IssuesPage() {
   const navigate = useNavigate({ from: "/issues" });
   const search = useSearch({ from: "/_chat/issues" });
   const { environments } = useEnvironments();
-  const deliveryView = search.delivery === true;
+  const deliveryView = search.delivery !== false;
   const projects = useProjects();
   const issuesSupported = useIssuesSupported();
   const deliverySupported = environments.some(
@@ -353,7 +353,7 @@ export function IssuesPage() {
   const updateSearch = (patch: { [Key in keyof IssuesSearch]?: IssuesSearch[Key] | undefined }) => {
     const merged = { ...search, ...patch };
     const next: IssuesSearch = {
-      ...(merged.delivery ? { delivery: true } : {}),
+      delivery: merged.delivery,
       who: merged.who ?? search.who,
       status: merged.status ?? search.status,
       ...(merged.hideProjects?.length ? { hideProjects: merged.hideProjects } : {}),
@@ -529,7 +529,7 @@ export function IssuesPage() {
     page.entries.map((entry) => ({ ...entry, environmentId })),
   );
   const listBody: ReactNode =
-    deliveryView && !deliverySupported ? (
+    deliveryView && issuesSupported && !deliverySupported ? (
       <PullRequestsUnavailableState
         title={gt("Releases unavailable")}
         error={gt("Update this environment to browse release coverage.")}
@@ -549,6 +549,7 @@ export function IssuesPage() {
           ))}
         <ReleaseOverview
           entries={deliveryRows}
+          selected={panelListEntry}
           onSelect={selectEntry}
           refreshing={list.isPending}
           onRefresh={list.refresh}
@@ -768,16 +769,15 @@ export function IssuesPage() {
                 <ToggleGroup
                   value={[deliveryView ? "releases" : "tickets"]}
                   onValueChange={(values) => {
-                    if (values[0])
-                      updateSearch({ delivery: values[0] === "releases" ? true : undefined });
+                    if (values[0]) updateSearch({ delivery: values[0] === "releases" });
                   }}
                   aria-label={gt("Issues")}
                 >
-                  <Toggle value="tickets">
-                    <T>Tickets</T>
-                  </Toggle>
                   <Toggle value="releases">
                     <T>Releases</T>
+                  </Toggle>
+                  <Toggle value="tickets">
+                    <T>Tickets</T>
                   </Toggle>
                 </ToggleGroup>
               </div>

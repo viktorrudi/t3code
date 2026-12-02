@@ -38,6 +38,8 @@ describe("saved issue views", () => {
       }),
     ).toBe(true);
     expect(issueViewMatches(view, { ...preferences, hideProjects: undefined })).toBe(false);
+    // The open tab is not part of a view, so views saved before it was stored still match.
+    expect(issueViewMatches(view, { ...preferences, delivery: false })).toBe(true);
   });
 
   it("keeps a selection of every project within what it reads back", () => {
