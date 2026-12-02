@@ -56,7 +56,7 @@ export function SidebarUsageSummary() {
         <SymbolView
           name={expanded ? "chevron.up" : "chevron.down"}
           size={12}
-          tintColorClassName="text-foreground-muted"
+          tintColorClassName="accent-foreground-muted"
         />
       </Pressable>
       <View className="flex-row">

@@ -10,6 +10,7 @@ import {
   type ThreadIssueLink,
 } from "@t3tools/contracts";
 import {
+  jiraTicketDeploySummary,
   jiraTicketIssueTarget,
   mergeThreadJiraTickets,
 } from "@t3tools/client-runtime/thread-jira-tickets";
@@ -41,7 +42,7 @@ export function useThreadJiraMenu(
     readonly id: ThreadId;
     readonly issues?: ReadonlyArray<ThreadIssueLink>;
   } | null,
-): AppBarMenu | null {
+): { readonly menu: AppBarMenu | null; readonly summary: string | null } {
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const navigation = useNavigation();
@@ -57,7 +58,7 @@ export function useThreadJiraMenu(
     supported ? jira.threadTickets({ environmentId, input: {} }) : null,
   );
   const releaseItems = useJiraWorkMenu(environmentId, connected);
-  if (!thread) return null;
+  if (!thread) return { menu: null, summary: null };
   const { id: threadId, projectId } = thread;
   const tickets = mergeThreadJiraTickets(ticketsQuery.data?.threads[threadId] ?? [], thread.issues);
   const canLink =
@@ -69,28 +70,25 @@ export function useThreadJiraMenu(
   const setLink = async (key: string, linked: boolean) => {
     if (linking) return;
     setLinking(true);
-    try {
-      const result = await link({ environmentId, input: { threadId, key, linked } });
-      const error = issueCommandError(result);
-      if (error) Dialog.alert(gt("Could not update Jira link"), error);
-      if (AsyncResult.isSuccess(result)) {
-        if (!result.value.annotationsRefreshed) {
-          Dialog.alert(gt("Jira link saved"), gt("The ticket display could not be refreshed yet."));
-        }
-        const issueRef = {
-          tracker: jiraTracker,
-          host: SENSONEO_JIRA_HOST,
-          scope: key.split("-")[0]!,
-          key,
-        };
-        refreshIssueLists(environmentId);
-        registry.refresh(issueEnvironment.linkedThreads({ environmentId, input: issueRef }));
-        registry.refresh(
-          issueEnvironment.detail({ environmentId, input: { ...issueRef, projectId } }),
-        );
+    const result = await link({ environmentId, input: { threadId, key, linked } });
+    setLinking(false);
+    const error = issueCommandError(result);
+    if (error) Dialog.alert(gt("Could not update Jira link"), error);
+    if (AsyncResult.isSuccess(result)) {
+      if (!result.value.annotationsRefreshed) {
+        Dialog.alert(gt("Jira link saved"), gt("The ticket display could not be refreshed yet."));
       }
-    } finally {
-      setLinking(false);
+      const issueRef = {
+        tracker: jiraTracker,
+        host: SENSONEO_JIRA_HOST,
+        scope: key.split("-")[0]!,
+        key,
+      };
+      refreshIssueLists(environmentId);
+      registry.refresh(issueEnvironment.linkedThreads({ environmentId, input: issueRef }));
+      registry.refresh(
+        issueEnvironment.detail({ environmentId, input: { ...issueRef, projectId } }),
+      );
     }
   };
 
@@ -167,22 +165,22 @@ export function useThreadJiraMenu(
           }),
       }
     : null;
-  if (items.length === 0 && !linkItem) return null;
+  if (items.length === 0 && !linkItem) return { menu: null, summary: null };
   const first = tickets[0];
   return {
-    title: gt("Jira tickets"),
-    icon: "tag",
-    ...(first
-      ? {
-          status: [
-            first.key,
-            first.deploy?.assign?.current ?? first.deploy?.target?.release,
-            first.deploy?.label,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        }
-      : {}),
-    items: linkItem ? [...items, linkItem] : items,
+    menu: {
+      title: gt("Jira tickets"),
+      icon: "tag",
+      items: linkItem ? [...items, linkItem] : items,
+    },
+    summary: first
+      ? [
+          [first.flag, first.key].filter(Boolean).join(" "),
+          first.deploy ? jiraTicketDeploySummary(first.deploy) : null,
+          tickets.length > 1 ? `+${tickets.length - 1}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null,
   };
 }

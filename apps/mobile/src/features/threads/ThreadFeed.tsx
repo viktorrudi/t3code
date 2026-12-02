@@ -1553,7 +1553,7 @@ function useMarkdownStyles(): MarkdownStyleSets {
   const markdownBlockquoteBorder = theme["--color-md-blockquote-border"];
   const markdownCodeBg = theme["--color-md-code-bg"];
   const markdownCodeText = theme["--color-md-code-text"];
-  const markdownInlineCodeText = theme["--color-foreground-secondary"];
+  const markdownInlineCodeText = theme["--color-md-code-text"];
   const markdownHrColor = theme["--color-md-hr"];
   // Native chip drawing parses opaque hex only, and this role is translucent.
   const contextChipBorderColor = flattenThemeColor(
@@ -2702,7 +2702,13 @@ function renderFeedEntry(
           />
         ) : null}
         {showAssistantMeta ? (
-          <View className="mt-1 flex-row items-center gap-1">
+          <View
+            className="mt-1 flex-row items-center gap-1"
+            // Lines the icon, not its touch target, up with the reply text.
+            style={{
+              marginLeft: (props.replyActionSize.icon - props.replyActionSize.button) / 2,
+            }}
+          >
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
               text={renderedText}

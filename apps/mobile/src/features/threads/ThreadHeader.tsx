@@ -25,7 +25,10 @@ export function ThreadHeader(props: {
     readonly id: ThreadId;
     readonly issues?: ReadonlyArray<ThreadIssueLink>;
   };
+  /** Project and machine; a linked ticket takes their place. */
   readonly subtitle: string;
+  /** The thread this one was delegated or sent from. */
+  readonly origin?: string | null;
   readonly statusSubtitle?: string | null;
   readonly gitControls: ThreadGitControlsProps;
   readonly onReturnToThread?: () => void;
@@ -41,9 +44,9 @@ export function ThreadHeader(props: {
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
-  const jiraMenu = useThreadJiraMenu(props.thread ?? null);
+  const jira = useThreadJiraMenu(props.thread ?? null);
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const menus = [jiraMenu, gitMenu, terminalMenu].filter(
+  const menus = [jira.menu, gitMenu, terminalMenu].filter(
     (menu): menu is AppBarMenu => menu !== null,
   );
   const overflow: AppBarMenu = {
@@ -79,7 +82,7 @@ export function ThreadHeader(props: {
   return (
     <AppBar
       title={props.title}
-      subtitle={[props.statusSubtitle, jiraMenu?.status, props.subtitle]
+      subtitle={[props.statusSubtitle, jira.summary ?? props.subtitle, props.origin]
         .filter(Boolean)
         .join(" · ")}
       onBackToList={goBack}

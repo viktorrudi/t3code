@@ -17,14 +17,15 @@ export function SensoneoFilterButton() {
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={cycle}
-      className="size-11 items-center justify-center"
+      hitSlop={6}
+      className="size-8 items-center justify-center"
     >
       <Image
         source={require("../../../assets/personal/sensoneo.png")}
         className={mode === "only" ? "size-5 rounded" : "size-5 rounded opacity-50"}
       />
       {mode !== "all" ? (
-        <View className="absolute bottom-2 right-2 rounded-full bg-background">
+        <View className="absolute bottom-0.5 right-0.5 rounded-full bg-background">
           <SymbolView
             name={mode === "only" ? "checkmark" : "minus"}
             size={10}

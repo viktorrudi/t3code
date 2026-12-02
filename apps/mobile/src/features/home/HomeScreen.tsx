@@ -727,7 +727,7 @@ export function HomeScreen(props: HomeScreenProps) {
     <>
       {listHeader}
       {threadGroups.notice ? (
-        <Text accessibilityRole="text" className="px-3 py-1 text-xs text-foreground-muted">
+        <Text accessibilityRole="text" className="px-5 py-1 text-xs text-foreground-muted">
           {threadGroups.notice}
         </Text>
       ) : null}

@@ -1,6 +1,7 @@
 import type { ThreadGroupStatus } from "@t3tools/client-runtime/state/thread-group-status";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { threadNeedsQueuedSettlement } from "@t3tools/client-runtime/state/thread-settled";
+import { mergeThreadJiraTickets } from "@t3tools/client-runtime/thread-jira-tickets";
 import { ThreadTicketChips } from "./ThreadTicketChips";
 import * as Schema from "effect/Schema";
 import {
@@ -1565,6 +1566,18 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       : primaryAction.swipeSnoozeHint;
 
   const titleTextInset = props.project ? projectIconSize + 8 : 0;
+  const errorText =
+    rawStatus === "failed" || rawStatus === "limited" ? thread.runtime?.lastError : null;
+  const tickets = mergeThreadJiraTickets(props.jiraTickets ?? [], thread.issues);
+  const ticketChips =
+    tickets.length > 0 ? (
+      <ThreadTicketChips
+        thread={thread}
+        tickets={tickets}
+        selectedClassName={selected ? selectedThreadRowColors.foregroundClassName : undefined}
+        mutedClassName={rowAppearance.mutedForegroundClassName}
+      />
+    ) : null;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -1583,7 +1596,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         <Text
           className={cn(
             "flex-1 text-base",
-            !recede && "font-t3-medium",
+            isUnread ? "font-t3-bold" : statusLabel && !recede && "font-t3-medium",
             selected
               ? selectedThreadRowColors.foregroundClassName
               : rowAppearance.foregroundClassName,
@@ -1671,7 +1684,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 {gt("Woke", { $context: "thread came back from snooze" })}
               </Text>
             </Pressable>
-          ) : statusLabel ? (
+          ) : statusLabel && !isUnread ? (
             <View className="flex-row items-center gap-1">
               <SymbolView
                 name={statusLabel.icon}
@@ -1707,20 +1720,37 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               </Text>
             </View>
           ) : (
-            <Text
-              className={cn(
-                "text-xs tabular-nums",
-                selected
-                  ? selectedThreadRowColors.foregroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
-              )}
-            >
-              {timeLabel}
-            </Text>
+            <>
+              {isUnread ? (
+                <View
+                  className={cn(
+                    "size-2 rounded-full",
+                    selected ? "bg-thread-selected-foreground" : "bg-adaptive-emerald-600-400",
+                  )}
+                />
+              ) : null}
+              <Text
+                className={cn(
+                  "text-xs tabular-nums",
+                  selected
+                    ? selectedThreadRowColors.foregroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+                )}
+              >
+                {timeLabel}
+              </Text>
+            </>
           )}
         </View>
       </View>
-      <ThreadTicketChips thread={thread} annotations={props.jiraTickets} inset={titleTextInset} />
+      {errorText && ticketChips ? (
+        <View
+          className="mt-1 flex-row flex-wrap items-center gap-x-3 gap-y-1"
+          style={{ paddingLeft: titleTextInset }}
+        >
+          {ticketChips}
+        </View>
+      ) : null}
       {props.searchMatch ? (
         <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           <ThreadSearchMatchExcerpt
@@ -1732,7 +1762,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         </View>
       ) : null}
       <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: titleTextInset }}>
-        {(rawStatus === "failed" || rawStatus === "limited") && thread.runtime?.lastError ? (
+        {errorText ? (
           <Text
             className={cn(
               "flex-1 text-xs",
@@ -1744,11 +1774,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             )}
             numberOfLines={1}
           >
-            {thread.runtime.lastError}
+            {errorText}
           </Text>
-        ) : props.environmentLabel ? (
-          <View className="min-w-0 flex-1 flex-row items-center gap-1">
-            {props.environmentMachine ? (
+        ) : ticketChips || props.environmentLabel ? (
+          <View
+            className={cn(
+              "min-w-0 flex-1 flex-row items-center",
+              ticketChips ? "flex-wrap gap-x-3 gap-y-1" : "gap-1",
+            )}
+          >
+            {ticketChips}
+            {props.environmentLabel && props.environmentMachine ? (
               <EnvironmentMachineSymbol
                 kind={props.environmentMachine}
                 size={machineIconSize}
@@ -1759,17 +1795,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 }
               />
             ) : null}
-            <Text
-              className={cn(
-                "shrink text-xs",
-                selected
-                  ? selectedThreadRowColors.mutedForegroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
-              )}
-              numberOfLines={1}
-            >
-              {props.environmentLabel}
-            </Text>
+            {props.environmentLabel && !(ticketChips && props.environmentMachine) ? (
+              <Text
+                className={cn(
+                  "shrink text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+                )}
+                numberOfLines={1}
+              >
+                {props.environmentLabel}
+              </Text>
+            ) : null}
           </View>
         ) : (
           <View className="flex-1" />
@@ -1991,7 +2029,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                   ? rowAppearance.mutedForegroundClassName
                   : rowAppearance.tertiaryForegroundClassName,
             )}
-            style={{ fontFamily: MONO_FONT }}
           >
             {snoozedRow && thread.snoozeCondition != null
               ? eventSnoozeLabel(thread.snoozeCondition)

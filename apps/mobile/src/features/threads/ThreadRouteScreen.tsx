@@ -553,15 +553,16 @@ function ThreadRouteContent(
   const headerSubtitle = [
     selectedThreadProject?.title ?? null,
     selectedEnvironmentConnection?.environmentLabel ?? null,
-    // A linked environment's delegated task names its parent; other linked work its origin.
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  // A linked environment's delegated task names its parent; other linked work its origin.
+  const headerOrigin =
     delegatedFrom !== null
       ? gt("Subagent of {title}", { title: delegatedFromThread?.title ?? delegatedFrom.title })
       : selectedThread?.linkOrigin
         ? gt("From {origin}", { origin: selectedThread.linkOrigin.label })
-        : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+        : null;
   const gitStatus = useEnvironmentQuery(
     selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
@@ -1038,6 +1039,7 @@ function ThreadRouteContent(
                 thread={selectedThread}
                 title={selectedThread.title}
                 subtitle={headerSubtitle}
+                origin={headerOrigin}
                 statusSubtitle={threadStatusLabel}
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}
