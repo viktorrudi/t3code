@@ -19,6 +19,7 @@ import {
   PULL_REQUEST_ROW_NUMBER_CLASS,
   PullRequestRowLines,
 } from "../pullRequest/PullRequestListRow";
+import { JiraTicketFlag } from "../issue/JiraTicketFlag";
 import { issueDisplayActor } from "@t3tools/client-runtime/issue-presentation";
 import { PullRequestActorLabel } from "../pullRequest/pullRequestPresentation";
 import { ThreadDetailsControl, ThreadDetailsMoreButton } from "./ThreadDetailsControl";
@@ -90,7 +91,12 @@ function LinkedIssueRow({
     <>
       {glyph}
       <PullRequestRowLines
-        number={<span className={PULL_REQUEST_ROW_NUMBER_CLASS}>{link.displayKey}</span>}
+        number={
+          <span className={PULL_REQUEST_ROW_NUMBER_CLASS}>
+            <JiraTicketFlag issue={link} />
+            {link.displayKey}
+          </span>
+        }
         title={title}
         status={comments}
         meta={
@@ -129,6 +135,7 @@ function LinkedIssueRow({
       </Tooltip>
       <div className="flex h-5 min-w-0 items-center gap-1.5 ps-9 pe-2.5 text-xs text-muted-foreground">
         <span aria-hidden className="shrink-0 tabular-nums">
+          <JiraTicketFlag issue={link} />
           {link.displayKey}
         </span>
         {trackerIcon}

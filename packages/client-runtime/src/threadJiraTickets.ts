@@ -7,6 +7,19 @@ import {
 
 const JIRA_TRACKER_KIND = "jira";
 
+const FLAG_BY_JIRA_PROJECT: Readonly<Record<string, string | undefined>> = {
+  DRSI: "🇮🇪",
+  GRE: "🇬🇷",
+  RET: "🇷🇴",
+};
+
+/** The country flag of a Jira ticket's project, when that project belongs to one country. */
+export function jiraTicketFlag(issue: { tracker: string; key: string }): string | undefined {
+  return issue.tracker === JIRA_TRACKER_KIND
+    ? FLAG_BY_JIRA_PROJECT[issue.key.trim().split("-")[0]!.toUpperCase()]
+    : undefined;
+}
+
 /**
  * One Jira ticket on a thread, however it was linked: the skill's annotation, a native thread
  * issue link, or both. Both name the same ticket, so it is shown once.
@@ -51,9 +64,10 @@ export function mergeThreadJiraTickets(
     const id = identity(host, ticket.key);
     if (seen.has(id)) continue;
     seen.add(id);
+    const flag = ticket.flag || jiraTicketFlag({ tracker: JIRA_TRACKER_KIND, key: ticket.key });
     merged.push({
       key: ticket.key,
-      ...(ticket.flag ? { flag: ticket.flag } : {}),
+      ...(flag ? { flag } : {}),
       host,
       url: ticket.url,
       link: native.get(id) ?? null,
@@ -64,8 +78,10 @@ export function mergeThreadJiraTickets(
   for (const [id, link] of native) {
     if (seen.has(id)) continue;
     seen.add(id);
+    const flag = jiraTicketFlag(link);
     merged.push({
       key: link.key,
+      ...(flag ? { flag } : {}),
       host: link.host.toLowerCase(),
       url: link.url,
       link,
@@ -74,6 +90,13 @@ export function mergeThreadJiraTickets(
     });
   }
   return merged;
+}
+
+/** Release and environment in a few characters; colour carries the ✅ the label spells out. */
+export function jiraTicketDeploySummary(deploy: ThreadTicketDeploy): string {
+  const release = deploy.assign?.current ?? deploy.target?.release;
+  const label = deploy.label.replace(/^✅\s*/u, "").replace(/^-\s*(?=→)/u, "");
+  return release ? `${release} ${label}` : label;
 }
 
 /** Where the native Issues view finds this ticket; a legacy annotation reads through the thread's project. */

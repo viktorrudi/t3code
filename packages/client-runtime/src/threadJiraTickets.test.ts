@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { IssueTrackerKind, ProjectId, type ThreadIssueLink } from "@t3tools/contracts";
 
-import { jiraTicketIssueTarget, mergeThreadJiraTickets } from "./threadJiraTickets.ts";
+import {
+  jiraTicketDeploySummary,
+  jiraTicketFlag,
+  jiraTicketIssueTarget,
+  mergeThreadJiraTickets,
+} from "./threadJiraTickets.ts";
 
 function link(key: string, overrides: Partial<ThreadIssueLink> = {}): ThreadIssueLink {
   return {
@@ -49,6 +54,33 @@ describe("mergeThreadJiraTickets", () => {
     ]);
     expect(merged[0]?.deploy?.label).toBe("QA");
     expect(merged[0]?.link?.projectId).toBe("jira-project");
+  });
+
+  it("flags country projects whether or not the annotation names one", () => {
+    const merged = mergeThreadJiraTickets(
+      [
+        { key: "DRSI-1", url: "https://sensoneosk.atlassian.net/browse/DRSI-1" },
+        { key: "FED-2", url: "https://sensoneosk.atlassian.net/browse/FED-2", flag: "🇸🇰" },
+      ],
+      [link("RET-3"), link("GRE-4"), link("FED-5")],
+    );
+    expect(merged.map((ticket) => ticket.flag)).toEqual(["🇮🇪", "🇸🇰", "🇷🇴", "🇬🇷", undefined]);
+    expect(jiraTicketFlag({ tracker: "linear", key: "RET-3" })).toBeUndefined();
+  });
+
+  it.each([
+    ["✅ UAT", "064", "064 UAT"],
+    ["- → UAT", "064", "064 → UAT"],
+    ["⚠ QA → UAT", "064", "064 ⚠ QA → UAT"],
+    ["FED-1·FT → QA", undefined, "FED-1·FT → QA"],
+  ])("shortens the deploy label %s", (label, current, summary) => {
+    expect(
+      jiraTicketDeploySummary({
+        label,
+        tone: "info",
+        assign: { project: "RET", choices: [], ...(current ? { current } : {}) },
+      }),
+    ).toBe(summary);
   });
 
   it("opens a legacy annotation through the thread's project", () => {

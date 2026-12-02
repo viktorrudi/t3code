@@ -2,7 +2,7 @@ import { useGT } from "gt-react";
 import type { EnvironmentId, ThreadTicketDeploy } from "@t3tools/contracts";
 import type { MouseEvent, PointerEvent } from "react";
 
-import { IssueGlyph } from "../issue/issuePresentation";
+import { TicketGlyph } from "../issue/JiraTicketFlag";
 import { Badge } from "../ui/badge";
 import { InlineButton } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -101,7 +101,7 @@ export function ThreadTicketChips({
                   onOpen(ticket);
                 }}
               >
-                <IssueGlyph.issue aria-hidden className="size-3 shrink-0" />
+                <TicketGlyph flag={ticket.flag} className="size-3" />
                 <span className="max-w-16 truncate text-xs font-normal text-secondary-label tabular-nums">
                   {ticket.key}
                 </span>

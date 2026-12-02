@@ -14,6 +14,7 @@ import {
   PullRequestMetaLine,
 } from "../pullRequest/pullRequestPresentation";
 import { issueDisplayActor } from "@t3tools/client-runtime/issue-presentation";
+import { JiraTicketFlag } from "./JiraTicketFlag";
 import { IssueStateGlyph, issueTrackerPresentation } from "./issuePresentation";
 
 /** The issue panel while its detail loads, showing what the list row already knows. */
@@ -35,6 +36,7 @@ export function IssueDetailGhost({ seed }: { seed?: IssueListEntry | null }) {
           <PullRequestDetailTitleRow className="gap-2">
             <IssueStateGlyph state={seed.state} />
             <span className="shrink-0 font-mono text-xs text-muted-foreground">
+              <JiraTicketFlag issue={seed} />
               {seed.displayKey}
             </span>
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">

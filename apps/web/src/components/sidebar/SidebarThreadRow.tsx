@@ -137,6 +137,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { ThreadTicketChips } from "../threadTickets/ThreadTicketChips";
 import { useThreadTickets } from "../../state/threadTickets";
 import {
+  jiraTicketFlag,
   jiraTicketIssueTarget,
   mergeThreadJiraTickets,
 } from "@t3tools/client-runtime/thread-jira-tickets";
@@ -145,6 +146,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
+import { TicketGlyph } from "../issue/JiraTicketFlag";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -1239,7 +1241,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           />
         }
       >
-        <IssueIcon aria-hidden className={cn("size-3 shrink-0", issueStatus?.toneClassName)} />
+        <TicketGlyph
+          flag={issueCount === 1 ? jiraTicketFlag(firstIssue) : undefined}
+          Icon={IssueIcon}
+          className={cn("size-3", issueStatus?.toneClassName)}
+        />
         <span className="max-w-16 truncate text-xs font-normal text-secondary-label tabular-nums">
           {issueCount === 1 ? firstIssue.displayKey : issueCount}
         </span>

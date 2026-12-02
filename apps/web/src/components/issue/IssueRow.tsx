@@ -16,6 +16,7 @@ import {
 } from "../pullRequest/pullRequestPresentation";
 import { issueDisplayActor } from "@t3tools/client-runtime/issue-presentation";
 import { JiraIssueWork } from "./JiraIssueWork";
+import { JiraTicketFlag } from "./JiraTicketFlag";
 import { IssueStateGlyph, issueTrackerPresentation } from "./issuePresentation";
 
 export type IssueRowTarget = Pick<
@@ -61,7 +62,12 @@ function IssueRowImpl({
       >
         <IssueStateGlyph state={entry.state} />
         <PullRequestRowLines
-          number={<span className={PULL_REQUEST_ROW_NUMBER_CLASS}>{entry.displayKey}</span>}
+          number={
+            <span className={PULL_REQUEST_ROW_NUMBER_CLASS}>
+              <JiraTicketFlag issue={entry} />
+              {entry.displayKey}
+            </span>
+          }
           title={entry.title}
           status={
             <>

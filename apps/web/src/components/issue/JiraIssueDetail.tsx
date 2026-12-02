@@ -63,6 +63,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { issueDisplayActor } from "@t3tools/client-runtime/issue-presentation";
 import { issueStatePresentation } from "./issuePresentation";
 import { JiraIssueDelivery } from "./JiraIssueDelivery";
+import { JiraTicketFlag } from "./JiraTicketFlag";
 
 export interface JiraIssueComments {
   comments: ReadonlyArray<IssueComment>;
@@ -462,6 +463,7 @@ export function JiraIssueDetail({
               })}
               render={<a href={issue.url} target="_blank" rel="noopener noreferrer" />}
             >
+              <JiraTicketFlag issue={issue} />
               {issue.displayKey}
               <ExternalLinkIcon aria-hidden className="size-2.5" />
             </InlineButton>

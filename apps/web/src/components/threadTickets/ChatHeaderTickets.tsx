@@ -14,7 +14,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useQuietThreadShell, useServerConfigs } from "~/state/entities";
 import { useThreadTickets } from "../../state/threadTickets";
-import { IssueGlyph } from "../issue/issuePresentation";
+import { TicketGlyph } from "../issue/JiraTicketFlag";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -130,7 +130,7 @@ export function ChatHeaderTickets({
             />
           }
         >
-          <IssueGlyph.issue aria-hidden />
+          <TicketGlyph flag={first!.flag} />
           <span className="tabular-nums">{first!.key}</span>
           {tickets.length > 1 ? (
             <span className="text-muted-foreground tabular-nums">+{tickets.length - 1}</span>
@@ -144,7 +144,9 @@ export function ChatHeaderTickets({
                 <Fragment key={ticket.key}>
                   {index > 0 ? <MenuSeparator /> : null}
                   <MenuGroup>
-                    <MenuGroupLabel>{ticket.key}</MenuGroupLabel>
+                    <MenuGroupLabel>
+                      {[ticket.flag, ticket.key].filter(Boolean).join(" ")}
+                    </MenuGroupLabel>
                     {ticketItems(ticket)}
                   </MenuGroup>
                 </Fragment>
