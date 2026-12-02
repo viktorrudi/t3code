@@ -9,8 +9,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      for (const table of ["runs", "subagents", "runtime_requests"])
+      for (const table of ["runs", "runtime_requests"])
         yield* sql.unsafe(`CREATE TABLE orchestration_v2_projection_${table} (status TEXT)`);
+      yield* sql`CREATE TABLE orchestration_v2_projection_subagents (status TEXT, completion_delivery_state TEXT)`;
       yield* sql`CREATE TABLE orchestration_v2_projection_provider_threads (payload_json TEXT)`;
       yield* sql`CREATE TABLE orchestration_v2_effect_outbox (status TEXT)`;
       expect(yield* readBlockers(sql)).toBe(0);
@@ -25,6 +26,14 @@ it.effect(
       yield* sql`DELETE FROM orchestration_v2_projection_runtime_requests`;
       yield* sql`DELETE FROM orchestration_v2_effect_outbox`;
       yield* sql`UPDATE orchestration_v2_projection_provider_threads SET payload_json = ${'{"pendingBackgroundTasks":[{"kind":"command"},{"kind":"monitor"}]}'}`;
+      expect(yield* readBlockers(sql)).toBe(0);
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents (status, completion_delivery_state)
+        VALUES ('failed', 'pending'), ('failed', 'claimed'), ('failed', 'acknowledged'),
+          ('completed', 'delivered'), ('failed', 'disposed'), ('idle', NULL)`;
+      expect(yield* readBlockers(sql)).toBe(2);
+      yield* sql`UPDATE orchestration_v2_projection_subagents
+        SET completion_delivery_state = 'acknowledged'
+        WHERE completion_delivery_state IN ('pending', 'claimed')`;
       expect(yield* readBlockers(sql)).toBe(0);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

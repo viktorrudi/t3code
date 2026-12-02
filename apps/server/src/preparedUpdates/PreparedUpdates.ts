@@ -44,7 +44,9 @@ export const readBlockers = Effect.fn("PreparedUpdates.blockers")(function* (
   return yield* sql<{ count: number }>`
     SELECT (
       (SELECT count(*) FROM orchestration_v2_projection_runs WHERE status IN ('queued','preparing','starting','running','waiting')) +
-      (SELECT count(*) FROM orchestration_v2_projection_subagents WHERE status IN ('pending','starting','running','waiting')) +
+      (SELECT count(*) FROM orchestration_v2_projection_subagents
+        WHERE status IN ('pending','starting','running','waiting')
+          OR completion_delivery_state IN ('pending','claimed')) +
       (SELECT count(*) FROM orchestration_v2_projection_runtime_requests WHERE status IN ('pending','waiting')) +
       (SELECT count(*) FROM orchestration_v2_effect_outbox WHERE status IN ('pending','running')) +
       (SELECT count(*) FROM orchestration_v2_projection_provider_threads AS provider,
