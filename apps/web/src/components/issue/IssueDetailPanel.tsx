@@ -1,3 +1,4 @@
+import type { ReleaseIssueEntry } from "@t3tools/client-runtime/issue-list";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { issueEventSentence, issueWriteAccess } from "@t3tools/client-runtime/issue-presentation";
 import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
@@ -378,6 +379,7 @@ function LinkedPullRequestRow({
 }
 
 export function IssueDetailPanel({
+  additionalLinkedChats = [],
   environmentId,
   reference,
   threadRef = null,
@@ -385,6 +387,7 @@ export function IssueDetailPanel({
   onSelectPullRequest,
   onSelectIssue,
 }: {
+  additionalLinkedChats?: ReleaseIssueEntry["linkedChats"];
   environmentId: EnvironmentId;
   reference: IssueRef;
   /** The list row this issue was opened from, shown until the detail arrives. */
@@ -446,6 +449,7 @@ export function IssueDetailPanel({
   if (detail.tracker === "jira") {
     return (
       <JiraIssueDetail
+        additionalLinkedChats={additionalLinkedChats}
         environmentId={environmentId}
         issue={detail}
         reference={reference}

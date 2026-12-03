@@ -1,3 +1,4 @@
+import type { ReleaseIssueEntry } from "@t3tools/client-runtime/issue-list";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -222,11 +223,13 @@ function JiraStatusControl({
 }
 
 function JiraLinkedChats({
+  additionalLinkedChats,
   environmentId,
   issue,
   reference,
   onRefresh,
 }: {
+  additionalLinkedChats: ReleaseIssueEntry["linkedChats"];
   environmentId: EnvironmentId;
   issue: IssueDetail;
   reference: IssueRef;
@@ -243,7 +246,12 @@ function JiraLinkedChats({
       input: { tracker: issue.tracker, host: issue.host, scope: issue.scope, key: issue.key },
     }),
   );
-  const threads = related.data?.threads ?? [];
+  const threads = [
+    ...(related.data?.threads ?? []).map((thread) => ({ ...thread, environmentId })),
+    ...additionalLinkedChats
+      .filter((chat) => chat.environmentId !== environmentId)
+      .map((chat) => ({ ...chat, archivedAt: null })),
+  ];
   const projects = useProjects();
   const projectIds =
     issue.scope === "FED"
@@ -296,10 +304,13 @@ function JiraLinkedChats({
       ) : (
         <div className="flex flex-col gap-0.5">
           {threads.map((thread) => (
-            <div key={thread.id} className="flex min-w-0 items-center gap-1">
+            <div
+              key={`${thread.environmentId}:${thread.id}`}
+              className="flex min-w-0 items-center gap-1"
+            >
               <Link
                 to="/$environmentId/$threadId"
-                params={{ environmentId, threadId: thread.id }}
+                params={{ environmentId: thread.environmentId, threadId: thread.id }}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent"
               >
                 <MessageSquareIcon
@@ -313,7 +324,7 @@ function JiraLinkedChats({
                   </Badge>
                 ) : null}
               </Link>
-              {canLink ? (
+              {canLink && thread.environmentId === environmentId ? (
                 <Button
                   size="icon-xs"
                   variant="ghost"
@@ -340,7 +351,11 @@ function JiraLinkedChats({
               environmentId={environmentId}
               projectIds={projectIds}
               pending={pending}
-              isLinked={(thread) => threads.some((linked) => linked.id === thread.id)}
+              isLinked={(thread) =>
+                threads.some(
+                  (linked) => linked.environmentId === environmentId && linked.id === thread.id,
+                )
+              }
               onSelect={(threadId) => void setLink(threadId, true)}
             />
           </DialogPopup>
@@ -352,6 +367,7 @@ function JiraLinkedChats({
 
 /** A Jira ticket in the native issue layout, with its release work and the chats that touch it. */
 export function JiraIssueDetail({
+  additionalLinkedChats = [],
   environmentId,
   issue,
   reference,
@@ -363,6 +379,7 @@ export function JiraIssueDetail({
   onRefresh,
   onSelectIssue,
 }: {
+  additionalLinkedChats?: ReleaseIssueEntry["linkedChats"];
   environmentId: EnvironmentId;
   issue: IssueDetail;
   reference: IssueRef;
@@ -544,6 +561,7 @@ export function JiraIssueDetail({
         </div>
 
         <JiraLinkedChats
+          additionalLinkedChats={additionalLinkedChats}
           environmentId={environmentId}
           issue={issue}
           reference={reference}

@@ -6,6 +6,8 @@ import {
   issueCursorsForHost,
   issueFilterScopes,
   issueTrackerKey,
+  releaseOverviewAuthority,
+  sharedReleaseIssues,
   type HeldIssuePage,
 } from "@t3tools/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
@@ -97,7 +99,9 @@ import {
 } from "~/rightPanelStore";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { useProjects } from "~/state/entities";
+import { useProjects, useAnyEnvironmentHiding, useHiddenThreadKeys } from "~/state/entities";
+import { environmentThreadShells } from "~/state/threads";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { useEnvironments, useIssuesSupported } from "~/state/environments";
 import { issueEnvironment, useIssueList } from "~/state/issues";
 import { useDebouncedValue } from "~/state/queries";
@@ -198,12 +202,17 @@ export function IssuesPage() {
   const search = useSearch({ from: "/_chat/issues" });
   const { environments } = useEnvironments();
   const deliveryView = search.delivery !== false;
+  const releaseAuthority = releaseOverviewAuthority(
+    environments.map((environment) => ({
+      environmentId: environment.environmentId,
+      authorityId: environment.serverConfig?.settings.jiraDeliveryAuthorityEnvironmentId ?? null,
+    })),
+  );
   const projects = useProjects();
   const issuesSupported = useIssuesSupported();
-  const deliverySupported = environments.some(
-    (environment) =>
-      environment.serverConfig?.environment.capabilities.jiraDeliveryOverview === true,
-  );
+  const deliverySupported =
+    environments.find((environment) => environment.environmentId === releaseAuthority.environmentId)
+      ?.serverConfig?.environment.capabilities.jiraDeliveryOverview === true;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
 
   const capableEnvironments = environments.filter(
@@ -383,6 +392,24 @@ export function IssuesPage() {
     key: undefined,
   } as const;
 
+  const hiddenChats = useHiddenThreadKeys();
+  const hidingChats = useAnyEnvironmentHiding();
+  const loadedChatRefs = useAtomValue(environmentThreadShells.threadRefsAtom);
+  const loadedChats = new Set(loadedChatRefs.map(threadKey));
+  const releaseRows = sharedReleaseIssues(
+    [...shown].flatMap(([environmentId, page]) =>
+      page.entries.map((entry) => ({ ...entry, environmentId })),
+    ),
+    releaseAuthority.environmentId,
+  ).map((entry) => ({
+    ...entry,
+    linkedChats: entry.linkedChats.filter((chat) => {
+      if (!hidingChats && hiddenChats.size === 0) return true;
+      const key = threadKey({ environmentId: chat.environmentId, threadId: chat.id });
+      return loadedChats.has(key) ? !hiddenChats.has(key) : !hidingChats;
+    }),
+  }));
+
   // One shared panel for the page, with a fixed sentinel ref, as the pull-request page does.
   const rightPanelRef = capableEnvironments.length === 0 ? null : ISSUES_PANEL_REF;
   const rightPanelState = useRightPanelStore((state) =>
@@ -405,13 +432,61 @@ export function IssuesPage() {
     durationMs,
   );
   const renderedSurface = presence.value?.activeSurface ?? null;
+  const releasePanelEntry =
+    deliveryView && renderedSurface?.kind === "issue"
+      ? releaseRows.find(
+          (entry) =>
+            entry.tracker === renderedSurface.tracker &&
+            entry.host.toLowerCase() ===
+              (renderedSurface.host ?? SENSONEO_JIRA_HOST).toLowerCase() &&
+            entry.scope === renderedSurface.scope &&
+            entry.key === renderedSurface.key,
+        )
+      : undefined;
+  const releasePanelScope =
+    deliveryView && renderedSurface?.kind === "issue" && releaseAuthority.environmentId !== null
+      ? held
+          .get(releaseAuthority.environmentId)
+          ?.answer.scopes?.find(
+            (scope) =>
+              scope.tracker === renderedSurface.tracker &&
+              scope.host?.toLowerCase() ===
+                (renderedSurface.host ?? SENSONEO_JIRA_HOST).toLowerCase() &&
+              scope.scope === renderedSurface.scope,
+          )
+      : undefined;
+  const releasePanelProjectId =
+    releasePanelEntry?.projectId ??
+    releasePanelScope?.projectId ??
+    (deliveryView &&
+    renderedSurface?.kind === "issue" &&
+    renderedSurface.environmentId === releaseAuthority.environmentId &&
+    projects.some(
+      (project) =>
+        project.environmentId === releaseAuthority.environmentId &&
+        project.id === renderedSurface.projectId,
+    )
+      ? (renderedSurface.projectId as ProjectId)
+      : undefined);
+  const releasePanelUnavailable =
+    deliveryView &&
+    renderedSurface?.kind === "issue" &&
+    renderedSurface.tracker === "jira" &&
+    (releaseAuthority.conflict ||
+      !releaseAuthority.environmentId ||
+      !releasePanelProjectId ||
+      !held.has(releaseAuthority.environmentId));
   const panelEnvironmentId =
+    (deliveryView && renderedSurface?.kind === "issue" && renderedSurface.tracker === "jira"
+      ? releaseAuthority.environmentId
+      : null) ??
     (renderedSurface?.environmentId as EnvironmentId | undefined) ??
     capableEnvironments[0]?.environmentId ??
     null;
 
   const panelListEntry =
-    renderedSurface?.kind === "issue"
+    releasePanelEntry ??
+    (renderedSurface?.kind === "issue"
       ? (groups
           .flatMap((group) => group.rows)
           .find(
@@ -424,7 +499,7 @@ export function IssuesPage() {
                   projectId: renderedSurface.projectId as ProjectId,
                 }),
           ) ?? null)
-      : null;
+      : null);
 
   const selectSurfaceInUrl = (surface: RightPanelSurface | null) =>
     updateSearch(
@@ -525,11 +600,19 @@ export function IssuesPage() {
   const showTracker = groups.length > 1;
   const noneAnswered = list.answers.length === 0;
 
-  const deliveryRows = [...shown].flatMap(([environmentId, page]) =>
-    page.entries.map((entry) => ({ ...entry, environmentId })),
-  );
   const listBody: ReactNode =
-    deliveryView && issuesSupported && !deliverySupported ? (
+    deliveryView &&
+    (releaseAuthority.environmentId === null ||
+      (!list.isPending && !held.has(releaseAuthority.environmentId))) ? (
+      <PullRequestsUnavailableState
+        title={gt("Releases unavailable")}
+        error={
+          releaseAuthority.conflict
+            ? gt("Shared release sources disagree. Check the environment configuration.")
+            : gt("The shared release source is unavailable. Reconnect to load release state.")
+        }
+      />
+    ) : deliveryView && issuesSupported && !deliverySupported ? (
       <PullRequestsUnavailableState
         title={gt("Releases unavailable")}
         error={gt("Update this environment to browse release coverage.")}
@@ -548,14 +631,18 @@ export function IssuesPage() {
             </p>
           ))}
         <ReleaseOverview
-          entries={deliveryRows}
+          entries={releaseRows}
           selected={panelListEntry}
           onSelect={selectEntry}
           refreshing={list.isPending}
           onRefresh={list.refresh}
         />
         {[...shown]
-          .filter(([, page]) => Object.keys(page.nextCursors).length > 0)
+          .filter(
+            ([environmentId, page]) =>
+              environmentId === releaseAuthority.environmentId &&
+              Object.keys(page.nextCursors).length > 0,
+          )
           .map(([environmentId]) => (
             <Button
               key={environmentId}
@@ -970,13 +1057,21 @@ export function IssuesPage() {
             pullRequestsAvailable={false}
             deviceAvailable={false}
           >
-            {renderedSurface.kind === "issue" ? (
+            {releasePanelUnavailable ? (
+              <PullRequestsUnavailableState
+                title={gt("Releases unavailable")}
+                error={gt(
+                  "The shared release source is unavailable. Reconnect to load release state.",
+                )}
+              />
+            ) : renderedSurface.kind === "issue" ? (
               <IssueDetailPanel
                 key={`${panelEnvironmentId}:${renderedSurface.id}`}
                 environmentId={panelEnvironmentId}
                 listEntry={panelListEntry}
+                additionalLinkedChats={releasePanelEntry?.linkedChats ?? []}
                 reference={{
-                  projectId: renderedSurface.projectId as ProjectId,
+                  projectId: releasePanelProjectId ?? (renderedSurface.projectId as ProjectId),
                   tracker: renderedSurface.tracker as IssueTrackerKind,
                   ...(renderedSurface.host ? { host: renderedSurface.host } : {}),
                   scope: renderedSurface.scope,

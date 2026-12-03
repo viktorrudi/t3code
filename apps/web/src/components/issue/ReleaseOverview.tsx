@@ -1,16 +1,7 @@
-import type { EnvironmentIssueEntry } from "@t3tools/client-runtime/issue-list";
+import type { EnvironmentIssueEntry, ReleaseIssueEntry } from "@t3tools/client-runtime/issue-list";
 import { issueEntryKey } from "@t3tools/client-runtime/state/issues";
-import type {
-  EnvironmentId,
-  JiraDeliverySection,
-  JiraWorkPullRequest,
-  ThreadId,
-} from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
-import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
-import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "~/state/entities";
-import { environmentThreadShells } from "~/state/threads";
-import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import type { JiraDeliverySection, JiraWorkPullRequest } from "@t3tools/contracts";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { pullRequestLinkPanelTarget } from "~/lib/openPullRequestLink";
 import { ISSUES_PANEL_REF, useRightPanelStore } from "~/rightPanelStore";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
@@ -146,13 +137,7 @@ function PullRequests({
     </Menu>
   );
 }
-function LinkedChats({
-  chats,
-  environmentId,
-}: {
-  chats: ReadonlyArray<{ readonly id: ThreadId; readonly title: string }>;
-  environmentId: EnvironmentId;
-}) {
+function LinkedChats({ chats }: { chats: ReleaseIssueEntry["linkedChats"] }) {
   const gt = useGT();
   const only = chats[0];
   if (!only) return null;
@@ -163,7 +148,10 @@ function LinkedChats({
         variant="ghost"
         aria-label={gt("Open linked chat")}
         render={
-          <Link to="/$environmentId/$threadId" params={{ environmentId, threadId: only.id }} />
+          <Link
+            to="/$environmentId/$threadId"
+            params={{ environmentId: only.environmentId, threadId: only.id }}
+          />
         }
       >
         <MessageSquareIcon aria-hidden className="size-3.5" />
@@ -178,9 +166,12 @@ function LinkedChats({
       <MenuPopup>
         {chats.map((chat) => (
           <MenuItem
-            key={chat.id}
+            key={`${chat.environmentId}:${chat.id}`}
             render={
-              <Link to="/$environmentId/$threadId" params={{ environmentId, threadId: chat.id }} />
+              <Link
+                to="/$environmentId/$threadId"
+                params={{ environmentId: chat.environmentId, threadId: chat.id }}
+              />
             }
           >
             {chat.title}
@@ -205,7 +196,7 @@ export function ReleaseOverview({
 }: {
   refreshing: boolean;
   onRefresh: () => void;
-  entries: readonly EnvironmentIssueEntry[];
+  entries: readonly ReleaseIssueEntry[];
   /** The ticket open in the detail panel. */
   selected: EnvironmentIssueEntry | null;
   onSelect: (entry: IssueRowTarget) => void;
@@ -246,24 +237,8 @@ export function ReleaseOverview({
   };
   const [sectionOverrides, setSectionOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const { environments: sources } = useEnvironments();
-  const [selectedSource, setSelectedSource] = useState<EnvironmentId | null>(null);
-  const environment = selectedSource ?? primaryEnvironmentId;
-  const answeredSources = [
-    ...new Set(
-      entries.filter((entry) => entry.tracker === "jira").map((entry) => entry.environmentId),
-    ),
-  ];
-  const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
-  const hidingAnywhere = useAnyEnvironmentHiding();
-  const loadedThreadRefs = useEnvironmentThreadRefs(environment ?? null);
   const tickets = entries.filter(
-    (entry) =>
-      entry.environmentId === environment &&
-      entry.tracker === "jira" &&
-      entry.scope === project &&
-      entry.jiraWork?.registered,
+    (entry) => entry.tracker === "jira" && entry.scope === project && entry.jiraWork?.registered,
   );
   const sections = [
     ...new Set(
@@ -280,14 +255,8 @@ export function ReleaseOverview({
   const branches = deliveryBranches(project);
   const unassigned = tickets.filter((entry) => !entry.jiraWork?.release);
   const unassignedId = `${project}:unassigned`;
-  const row = (entry: EnvironmentIssueEntry, section?: JiraDeliverySection) => {
-    const chats = visibleLinkedThreads(
-      entry.jiraWork?.chats ?? [],
-      entry.environmentId,
-      loadedThreadRefs,
-      hiddenKeys,
-      hidingAnywhere,
-    );
+  const row = (entry: ReleaseIssueEntry, section?: JiraDeliverySection) => {
+    const chats = entry.linkedChats;
     const current =
       selected?.environmentId === entry.environmentId &&
       issueEntryKey(selected) === issueEntryKey(entry);
@@ -343,7 +312,7 @@ export function ReleaseOverview({
         >
           <span className="min-w-0 truncate text-xs">{entry.title}</span>
           <span className="relative z-10 -my-1 flex shrink-0">
-            <LinkedChats chats={chats} environmentId={entry.environmentId} />
+            <LinkedChats chats={chats} />
           </span>
         </div>
         {section ? (
@@ -457,20 +426,6 @@ export function ReleaseOverview({
         >
           <T>Deployment evidence is out of date. Last observations remain available.</T>
         </p>
-      ) : null}
-      {answeredSources.length > 1 ? (
-        <Menu>
-          <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
-            {sources.find((source) => source.environmentId === environment)?.label}
-          </MenuTrigger>
-          <MenuPopup>
-            {answeredSources.map((id) => (
-              <MenuItem key={id} onClick={() => setSelectedSource(id)}>
-                {sources.find((source) => source.environmentId === id)?.label ?? id}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
       ) : null}
       <div className="flex flex-col gap-2">
         {sections.map((release) => {

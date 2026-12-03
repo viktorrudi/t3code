@@ -8,6 +8,7 @@ import type {
   IssueScopeRef,
   IssueTrackerSummary,
   SourceControlProviderKind,
+  ThreadId,
 } from "@t3tools/contracts";
 
 import { mergeIssueListPage } from "./state/issues.ts";
@@ -16,6 +17,63 @@ import type { EnvironmentProject } from "./state/shell.ts";
 
 export interface EnvironmentIssueEntry extends IssueListEntry {
   readonly environmentId: EnvironmentId;
+}
+
+export interface ReleaseIssueEntry extends EnvironmentIssueEntry {
+  readonly linkedChats: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly id: ThreadId;
+    readonly title: string;
+  }>;
+}
+
+export function releaseOverviewAuthority(
+  environments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly authorityId?: EnvironmentId | null;
+  }>,
+) {
+  const declared = new Set(environments.flatMap((environment) => environment.authorityId ?? []));
+  return {
+    environmentId:
+      declared.size === 1
+        ? [...declared][0]!
+        : declared.size === 0 && environments.length === 1
+          ? environments[0]!.environmentId
+          : null,
+    conflict: declared.size > 1,
+  };
+}
+
+const releaseIssueKey = (entry: EnvironmentIssueEntry) =>
+  JSON.stringify([entry.tracker, entry.host.toLowerCase(), entry.scope.toLowerCase(), entry.key]);
+
+export function sharedReleaseIssues(
+  entries: ReadonlyArray<EnvironmentIssueEntry>,
+  authorityId: EnvironmentId | null,
+): ReadonlyArray<ReleaseIssueEntry> {
+  const canonical = new Map<string, EnvironmentIssueEntry>();
+  for (const entry of entries)
+    if (entry.environmentId === authorityId && entry.tracker === "jira")
+      if (!canonical.has(releaseIssueKey(entry))) canonical.set(releaseIssueKey(entry), entry);
+  const chats = new Map<string, Map<string, ReleaseIssueEntry["linkedChats"][number]>>();
+  for (const entry of entries) {
+    const key = releaseIssueKey(entry);
+    if (!canonical.has(key)) continue;
+    const linked = chats.get(key) ?? new Map();
+    for (const chat of entry.jiraWork?.chats ?? [])
+      linked.set(JSON.stringify([entry.environmentId, chat.id]), {
+        ...chat,
+        environmentId: entry.environmentId,
+      });
+    chats.set(key, linked);
+  }
+  return [...canonical].map(([key, entry]) => ({
+    ...entry,
+    linkedChats: [...(chats.get(key)?.values() ?? [])].sort(
+      (a, b) => a.environmentId.localeCompare(b.environmentId) || a.id.localeCompare(b.id),
+    ),
+  }));
 }
 
 /** Rows from every environment that answered, with any continuation pages laid over them. */

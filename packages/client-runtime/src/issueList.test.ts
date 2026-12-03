@@ -5,6 +5,7 @@ import type {
   IssueTrackerKind,
   IssueTrackerSummary,
   ProjectId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -14,6 +15,8 @@ import {
   holdIssuePages,
   issueCursorsForHost,
   issueFilterScopes,
+  sharedReleaseIssues,
+  releaseOverviewAuthority,
 } from "./issueList.ts";
 
 const environmentId = "env-1" as EnvironmentId;
@@ -48,6 +51,77 @@ function answer(overrides: Partial<IssueListResult>): IssueListResult {
 function hold(first: IssueListResult) {
   return holdIssuePages([[environmentId, first]], new Map()).get(environmentId)!;
 }
+
+describe("sharedReleaseIssues", () => {
+  it("uses the declared source regardless of primary host and refuses conflicting declarations", () => {
+    const agents = "agents" as EnvironmentId;
+    const laptop = "laptop" as EnvironmentId;
+    const environments = [
+      { environmentId: laptop, authorityId: agents },
+      { environmentId: agents, authorityId: agents },
+    ];
+    expect(releaseOverviewAuthority(environments)).toEqual({
+      environmentId: agents,
+      conflict: false,
+    });
+    expect(releaseOverviewAuthority([...environments].reverse())).toEqual({
+      environmentId: agents,
+      conflict: false,
+    });
+    expect(releaseOverviewAuthority([{ environmentId: laptop }])).toEqual({
+      environmentId: laptop,
+      conflict: false,
+    });
+    expect(
+      releaseOverviewAuthority([{ environmentId: laptop }, { environmentId: agents }]),
+    ).toEqual({ environmentId: null, conflict: false });
+    expect(
+      releaseOverviewAuthority([environments[0]!, { environmentId: agents, authorityId: laptop }]),
+    ).toEqual({ environmentId: null, conflict: true });
+  });
+  it("keeps one authority row and chat links from both environments without borrowing their release state", () => {
+    const agents = "agents" as EnvironmentId;
+    const laptop = "laptop" as EnvironmentId;
+    const issue = entry({
+      key: "DRSI-1",
+      tracker: "jira" as IssueTrackerKind,
+      host: "sensoneosk.atlassian.net",
+      scope: "DRSI",
+      jiraWork: {
+        registered: true,
+        release: "48",
+        fixVersions: [],
+        linkedChatCount: 1,
+        chats: [{ id: "chat" as ThreadId, title: "Agents work" }],
+        pullRequests: [],
+        delivery: [],
+      },
+    });
+    const canonical = { ...issue, environmentId: agents };
+    const other = {
+      ...issue,
+      environmentId: laptop,
+      projectId: "laptop-project" as ProjectId,
+      jiraWork: {
+        ...issue.jiraWork!,
+        release: "47",
+        chats: [{ id: "chat" as ThreadId, title: "Laptop work" }],
+      },
+    };
+    const rows = sharedReleaseIssues(
+      [other, canonical, { ...canonical, projectId: "duplicate-project" as ProjectId }],
+      agents,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.jiraWork?.release).toBe("48");
+    expect(rows[0]?.linkedChats).toEqual([
+      { environmentId: agents, id: "chat", title: "Agents work" },
+      { environmentId: laptop, id: "chat", title: "Laptop work" },
+    ]);
+    expect(sharedReleaseIssues([other], agents)).toEqual([]);
+    expect(sharedReleaseIssues([canonical], null)).toEqual([]);
+  });
+});
 
 describe("continueIssuePage", () => {
   const failure = { projectId: api, projectTitle: "api", message: "rate limited" };
