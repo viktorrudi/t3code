@@ -48,6 +48,8 @@ export interface PreparedUpdateAdapter {
     readonly environmentId: EnvironmentId;
     readonly fingerprint: string;
   }>;
+  // True only when operation-bound durable journals prove no stop, publication or launch was submitted.
+  readonly canAbortBeforeStop?: () => Promise<boolean>;
   readonly stop: () => Promise<void>;
   readonly snapshot: (
     offer: PreparedUpdateOffer,
@@ -206,6 +208,10 @@ export async function runPreparedUpdateSupervisor(input: {
       const message =
         error instanceof Error ? error.message : "Prepared build installation failed.";
       if (state.stage === "preflight") {
+        const observed = await verifyReady(offer.previousFingerprint);
+        return await receipt("failed", observed, message);
+      }
+      if (state.stage === "stopping" && (await adapter.canAbortBeforeStop?.()) === true) {
         const observed = await verifyReady(offer.previousFingerprint);
         return await receipt("failed", observed, message);
       }

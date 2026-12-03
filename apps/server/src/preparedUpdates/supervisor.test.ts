@@ -154,6 +154,98 @@ it.each([false, true])(
   },
 );
 
+it("aborts a refused stop only after proving and verifying the untouched baseline", async () => {
+  const f = await fixture();
+  let stopCalls = 0;
+  try {
+    const adapter = {
+      ...f.adapter,
+      canAbortBeforeStop: async () => true,
+      stop: async () => {
+        stopCalls++;
+        throw new Error("active work before stop");
+      },
+    };
+    const result = await runPreparedUpdateSupervisor({ ...f, adapter });
+    expect(result).toMatchObject({
+      phase: "failed",
+      message: "active work before stop",
+      observedFingerprint: "previous",
+    });
+    expect(stopCalls).toBe(1);
+    expect([f.state.stops, f.state.rollbacks, f.state.starts, f.state.publishes]).toEqual([
+      0, 0, 0, 0,
+    ]);
+    expect((await f.store.reconcile())?.phase).toBe("failed");
+    expect((await runPreparedUpdateSupervisor({ ...f, adapter })).phase).toBe("failed");
+    expect(stopCalls).toBe(1);
+  } finally {
+    await NodeFSP.rm(f.directory, { recursive: true, force: true });
+  }
+});
+
+it.each([undefined, false])(
+  "keeps rollback when an untouched baseline is not proven (%s)",
+  async (untouched) => {
+    const f = await fixture();
+    let stopCalls = 0;
+    try {
+      const adapter = {
+        ...f.adapter,
+        ...(untouched === undefined ? {} : { canAbortBeforeStop: async () => untouched }),
+        stop: async () => {
+          stopCalls++;
+          if (stopCalls === 1) throw new Error("stop interrupted");
+          await f.adapter.stop();
+        },
+      };
+      expect((await runPreparedUpdateSupervisor({ ...f, adapter })).phase).toBe("rolled-back");
+      expect(stopCalls).toBe(2);
+      expect(f.state.rollbacks).toBe(1);
+      expect(f.state.starts).toBe(1);
+    } finally {
+      await NodeFSP.rm(f.directory, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(["proof", "readiness", "identity", "fingerprint"] as const)(
+  "holds a refused stop without a terminal receipt when %s cannot verify the baseline",
+  async (failure) => {
+    const f = await fixture();
+    let stopRefused = false;
+    try {
+      const adapter = {
+        ...f.adapter,
+        canAbortBeforeStop: async () => {
+          if (failure === "proof") throw new Error("proof unavailable");
+          return true;
+        },
+        stop: async () => {
+          stopRefused = true;
+          throw new Error("active work before stop");
+        },
+        ready: async () => {
+          if (stopRefused && failure === "readiness") throw new Error("baseline not ready");
+          return {
+            environmentId:
+              stopRefused && failure === "identity" ? EnvironmentId.make("other") : f.environmentId,
+            fingerprint: "previous",
+          };
+        },
+        fingerprint: async () =>
+          stopRefused && failure === "fingerprint" ? "unknown" : "previous",
+      };
+      await expect(runPreparedUpdateSupervisor({ ...f, adapter })).rejects.toThrow();
+      expect(await f.store.read("receipt.json")).toBeNull();
+      expect((await f.store.reconcile())?.phase).toBe("installing");
+      expect([f.state.rollbacks, f.state.starts, f.state.publishes]).toEqual([0, 0, 0]);
+    } finally {
+      await NodeFSP.rm(f.directory, { recursive: true, force: true });
+    }
+  },
+);
+
 it("rejects changed artifacts before stopping and refuses a superseded handoff", async () => {
   const f = await fixture();
   try {
