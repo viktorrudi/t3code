@@ -102,6 +102,8 @@ it.effect("a partial handoff write keeps new work fenced until the unclaimed lea
         yield* sql`CREATE TABLE orchestration_v2_projection_subagents (status TEXT, completion_delivery_state TEXT)`;
         yield* sql`CREATE TABLE orchestration_v2_projection_provider_threads (payload_json TEXT)`;
         yield* sql`CREATE TABLE orchestration_v2_effect_outbox (status TEXT)`;
+        yield* sql`CREATE TABLE scheduled_tasks (last_run_status TEXT)`;
+        yield* sql`CREATE TABLE scheduled_task_webhook_pending (state TEXT)`;
         yield* Effect.gen(function* () {
           const service = yield* PreparedUpdates.PreparedUpdates;
           const originalWrite = PreparedUpdateStore.prototype.write;
@@ -152,11 +154,13 @@ it.effect("a partial handoff write keeps new work fenced until the unclaimed lea
           yield* Effect.sync(() => resumeFailure());
           yield* Fiber.join(handoff);
           expect((yield* PreparedUpdateAdmission).release).not.toBeNull();
+          expect((yield* service.status).blockers).toBe(1);
           expect(yield* Effect.promise(() => store.read("handoff.json"))).toBeNull();
           yield* TestClock.adjust("2 minutes");
           yield* Fiber.join(terminal);
           const status = yield* service.status;
           expect(status.operation?.phase).toBe("failed");
+          expect(status.blockers).toBe(1);
           expect((yield* PreparedUpdateAdmission).release).toBeNull();
         }).pipe(Effect.provide(PreparedUpdates.layer.pipe(Layer.provide(dependencies))));
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),

@@ -31,6 +31,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
 import { WEBHOOK_MAX_BODY_BYTES } from "./webhookRoute.ts";
 import * as WebhookRoute from "./webhookRoute.ts";
+import { PreparedUpdateAdmissionClosedError } from "../preparedUpdates/admission.ts";
 
 class WebhookTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.webhooks) {}
 
@@ -277,17 +278,32 @@ describe("webhook route", () => {
     }
   });
 
-  it("hides service failures and defects behind a fixed 500", async () => {
+  it("reports maintenance as retryable and hides other failures behind a fixed 500", async () => {
     const failures = [
-      Effect.fail(new ScheduledTaskError({ message: "database locked" })),
-      Effect.die(new Error("database exploded")),
+      {
+        effect: Effect.fail(new ScheduledTaskError({ message: "database locked" })),
+        status: 500,
+        error: "internal_error",
+      },
+      { effect: Effect.die(new Error("database exploded")), status: 500, error: "internal_error" },
+      {
+        effect: Effect.fail(
+          new ScheduledTaskError({
+            message: "maintenance",
+            cause: new PreparedUpdateAdmissionClosedError(),
+          }),
+        ),
+        status: 503,
+        error: "update_in_progress",
+      },
     ];
     for (const failure of failures) {
-      const { handler, dispose } = handlerFor(() => failure);
+      const { handler, dispose } = handlerFor(() => failure.effect);
       try {
         const response = await handler(post("/api/hooks/id/tok", "{}"));
-        expect(response.status).toBe(500);
-        expect(await response.json()).toEqual({ error: "internal_error" });
+        expect(response.status).toBe(failure.status);
+        expect(await response.json()).toEqual({ error: failure.error });
+        expect(response.headers.get("retry-after")).toBe(failure.status === 503 ? "30" : null);
       } finally {
         await dispose();
       }

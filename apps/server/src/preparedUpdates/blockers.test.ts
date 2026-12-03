@@ -14,6 +14,8 @@ it.effect(
       yield* sql`CREATE TABLE orchestration_v2_projection_subagents (status TEXT, completion_delivery_state TEXT)`;
       yield* sql`CREATE TABLE orchestration_v2_projection_provider_threads (payload_json TEXT)`;
       yield* sql`CREATE TABLE orchestration_v2_effect_outbox (status TEXT)`;
+      yield* sql`CREATE TABLE scheduled_tasks (last_run_status TEXT)`;
+      yield* sql`CREATE TABLE scheduled_task_webhook_pending (state TEXT)`;
       expect(yield* readBlockers(sql)).toBe(0);
       yield* sql`INSERT INTO orchestration_v2_projection_runs (status) VALUES ('queued'), ('preparing'), ('waiting'), ('completed')`;
       yield* sql`INSERT INTO orchestration_v2_projection_subagents (status) VALUES ('pending'), ('running'), ('completed')`;
@@ -21,6 +23,11 @@ it.effect(
       yield* sql`INSERT INTO orchestration_v2_effect_outbox (status) VALUES ('pending'), ('running'), ('succeeded')`;
       yield* sql`INSERT INTO orchestration_v2_projection_provider_threads (payload_json) VALUES (${'{"pendingBackgroundTasks":[{"kind":"command","awaited":false},{"kind":"monitor","awaited":false},{"kind":"command","awaited":true},{"kind":"subagent"},{"kind":"background_task"}]}'})`;
       expect(yield* readBlockers(sql)).toBe(11);
+      yield* sql`INSERT INTO scheduled_tasks (last_run_status) VALUES ('running'), ('succeeded')`;
+      yield* sql`INSERT INTO scheduled_task_webhook_pending (state) VALUES ('pending'), ('dispatching'), ('running'), ('completed'), ('failed')`;
+      expect(yield* readBlockers(sql)).toBe(16);
+      yield* sql`DELETE FROM scheduled_tasks`;
+      yield* sql`DELETE FROM scheduled_task_webhook_pending`;
       yield* sql`DELETE FROM orchestration_v2_projection_runs`;
       yield* sql`DELETE FROM orchestration_v2_projection_subagents`;
       yield* sql`DELETE FROM orchestration_v2_projection_runtime_requests`;

@@ -11,6 +11,9 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Semaphore from "effect/Semaphore";
+import { PreparedUpdateAdmission } from "../preparedUpdates/admission.ts";
+import { readBlockers } from "../preparedUpdates/PreparedUpdates.ts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1516,33 +1519,37 @@ it.effect(
     }),
 );
 
-it.effect("keeps replay keys when dispatch succeeds but completion bookkeeping fails", () =>
-  withService(({ service, sql, launches }) =>
-    Effect.gen(function* () {
-      const { task } = yield* service.upsert(
-        yield* webhookTaskInput({
-          schedule: {
-            type: "webhook",
-            dedupe: { replayKey: "{{body}}" },
-          },
-        }),
-      );
-      yield* sql`CREATE TRIGGER fail_completion BEFORE UPDATE ON scheduled_tasks
+it.effect("keeps replay keys when dispatch succeeds but completion bookkeeping fails", () => {
+  const workers = new Map<string, Effect.Effect<void>>();
+  return withService(
+    ({ service, sql, launches }) =>
+      Effect.gen(function* () {
+        const { task } = yield* service.upsert(
+          yield* webhookTaskInput({
+            schedule: {
+              type: "webhook",
+              dedupe: { replayKey: "{{body}}" },
+            },
+          }),
+        );
+        yield* sql`CREATE TRIGGER fail_completion BEFORE UPDATE ON scheduled_tasks
       WHEN NEW.last_run_status = 'succeeded' BEGIN SELECT RAISE(FAIL, 'completion unavailable'); END`;
-      yield* waitForSpan(
-        service.triggerWebhook(requestFor(task)),
-        "ScheduledTaskService.runWebhookDelivery",
-      );
-      yield* Queue.take(launches);
-      assert.equal((yield* sql`SELECT 1 FROM scheduled_task_webhook_replay_keys`).length, 1);
-      yield* sql`DROP TRIGGER fail_completion`;
-      const retry = yield* service.triggerWebhook(requestFor(task));
-      assert.equal(retry._tag === "accepted" && retry.outcome, "duplicate");
-      assert.equal(yield* Queue.size(launches), 0);
-      assert.equal((yield* service.list()).tasks[0]!.runCount, 1);
-    }),
-  ),
-);
+        yield* waitForSpan(
+          service.triggerWebhook(requestFor(task)),
+          "ScheduledTaskService.runWebhookDelivery",
+        );
+        yield* Queue.take(launches);
+        assert.equal((yield* sql`SELECT 1 FROM scheduled_task_webhook_replay_keys`).length, 1);
+        yield* sql`DROP TRIGGER fail_completion`;
+        yield* drainPendingDispatch(workers);
+        const retry = yield* service.triggerWebhook(requestFor(task));
+        assert.equal(retry._tag === "accepted" && retry.outcome, "duplicate");
+        assert.equal(yield* Queue.size(launches), 0);
+        assert.equal((yield* service.list()).tasks[0]!.runCount, 1);
+      }),
+    { workers, completedLaunches: new Set<string>() },
+  );
+});
 
 it.effect.each([119_000, 120_000])(
   "bounds coalesced prompt logs and checks trimmed length for %i body characters",
@@ -1898,7 +1905,7 @@ it.effect("removes a window with a render defect and dispatches the task's next 
 });
 
 it.effect.each([false, true])(
-  "counts an interrupted immediate run beside an unrelated running window (corrupt task: %s)",
+  "recovers a durable immediate run beside an unrelated running window (corrupt task: %s)",
   (corrupt) => {
     const workers = new Map<string, Effect.Effect<void>>();
     const completedLaunches = new Set<string>();
@@ -1958,7 +1965,7 @@ it.effect.each([false, true])(
                     run_count: number;
                     last_run_status: string;
                   }>`SELECT run_count, last_run_status FROM scheduled_tasks WHERE task_id = ${task.id}`;
-                  assert.equal(recovered!.run_count, 1);
+                  assert.equal(recovered!.run_count, 0);
                   assert.equal(recovered!.last_run_status, "failed");
                   if (corrupt)
                     yield* sql`UPDATE scheduled_tasks SET model_selection_json = ${before!.model_selection_json} WHERE task_id = ${task.id}`;
@@ -2198,3 +2205,92 @@ it.effect("filters run before replay and coalescing without claiming ignored del
     { workers },
   );
 });
+
+it.effect("fences new webhook acceptance and drains durable accepted payloads before handoff", () =>
+  Effect.gen(function* () {
+    const lock = yield* Semaphore.make(1);
+    const release = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const gate = { lock, release: null as Deferred.Deferred<void> | null, wake: Effect.void };
+    const workers = new Map<string, Effect.Effect<void>>();
+    yield* withService(
+      ({ service, launches, sql }) =>
+        Effect.gen(function* () {
+          const { task } = yield* service.upsert(yield* webhookTaskInput());
+          yield* lock.take(1);
+          const raced = yield* service
+            .triggerWebhook(requestFor(task))
+            .pipe(Effect.exit, Effect.forkChild);
+          gate.release = release;
+          yield* lock.release(1);
+          const refused = yield* Fiber.join(raced);
+          assert.isTrue(Exit.isFailure(refused));
+          if (Exit.isFailure(refused))
+            assert.include(String(refused.cause), "Retry after the update");
+          assert.lengthOf(yield* sql`SELECT * FROM scheduled_task_webhook_pending`, 0);
+          assert.equal(
+            (yield* service.listWebhookDeliveries({ id: task.id })).deliveries.length,
+            0,
+          );
+          gate.release = null;
+          yield* Deferred.succeed(release, undefined);
+          const delivery = yield* waitForSpan(
+            service.triggerWebhook(requestFor(task)),
+            "ScheduledTaskService.runWebhookDelivery",
+          ).pipe(Effect.forkChild);
+          const launched = yield* Queue.take(launches);
+          assert.include(launched.initialMessage!.text, "https://github.com/org/repo/pull/45");
+          assert.lengthOf(
+            yield* sql`SELECT * FROM scheduled_task_webhook_pending WHERE state = 'running'`,
+            1,
+          );
+          assert.equal(yield* lock.withPermit(readBlockers(sql)), 2);
+          yield* Deferred.succeed(finish, undefined);
+          yield* Fiber.join(delivery);
+          yield* drainPendingDispatch(workers);
+          assert.lengthOf(yield* sql`SELECT * FROM scheduled_task_webhook_pending`, 0);
+          assert.equal((yield* service.list()).tasks[0]!.runCount, 1);
+          assert.equal(yield* Queue.size(launches), 0);
+          assert.equal(yield* readBlockers(sql), 0);
+        }),
+      { workers, gate: finish },
+    ).pipe(Effect.provideService(PreparedUpdateAdmission, gate));
+  }),
+);
+
+it.effect(
+  "keeps a due one-time task unchanged during maintenance and admits it once after recovery",
+  () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const lock = yield* Semaphore.make(1);
+      const gate = { lock, release: release as Deferred.Deferred<void> | null, wake: Effect.void };
+      const workers = new Map<string, Effect.Effect<void>>();
+      yield* withService(
+        ({ service, launches }) =>
+          Effect.gen(function* () {
+            const runAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { seconds: 1 }));
+            const { task } = yield* service.upsert(
+              yield* webhookTaskInput({ schedule: { type: "once", runAt } }),
+            );
+            const refused = yield* service.runNow({ id: task.id }).pipe(Effect.flip);
+            assert.include(refused.message, "Retry after the update");
+            yield* TestClock.adjust("1 second");
+            yield* workers.get("scheduled-tasks")!;
+            const held = (yield* service.list()).tasks[0]!;
+            assert.equal(held.nextRunAt, task.nextRunAt);
+            assert.equal(held.lastRunStatus, "never");
+            assert.equal(held.runCount, 0);
+            assert.equal(yield* Queue.size(launches), 0);
+            gate.release = null;
+            yield* Deferred.succeed(release, undefined);
+            yield* workers.get("scheduled-tasks")!;
+            yield* Queue.take(launches);
+            yield* workers.get("scheduled-tasks")!;
+            assert.equal(yield* Queue.size(launches), 0);
+            assert.equal((yield* service.list()).tasks[0]!.runCount, 1);
+          }),
+        { workers },
+      ).pipe(Effect.provideService(PreparedUpdateAdmission, gate));
+    }),
+);

@@ -49,6 +49,8 @@ export const readBlockers = Effect.fn("PreparedUpdates.blockers")(function* (
           OR completion_delivery_state IN ('pending','claimed')) +
       (SELECT count(*) FROM orchestration_v2_projection_runtime_requests WHERE status IN ('pending','waiting')) +
       (SELECT count(*) FROM orchestration_v2_effect_outbox WHERE status IN ('pending','running')) +
+      (SELECT count(*) FROM scheduled_tasks WHERE last_run_status = 'running') +
+      (SELECT count(*) FROM scheduled_task_webhook_pending WHERE state NOT IN ('delivered','cancelled','failed')) +
       (SELECT count(*) FROM orchestration_v2_projection_provider_threads AS provider,
         json_each(provider.payload_json, '$.pendingBackgroundTasks') AS task
         WHERE json_extract(task.value, '$.awaited') = 1 OR json_extract(task.value, '$.kind') IN ('subagent','background_task'))
@@ -217,7 +219,7 @@ const make = Effect.gen(function* () {
         const operation = yield* reconcile();
         const offer = yield* io(() => store.offer());
         let count = 0;
-        if (operation?.phase === "waiting-for-idle") count = yield* blockers;
+        if (offer !== null || operation !== null) count = yield* blockers;
         return {
           offer,
           operation,

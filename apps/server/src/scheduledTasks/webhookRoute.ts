@@ -1,5 +1,6 @@
 import { EnvironmentHttpApi } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Tracer from "effect/Tracer";
@@ -11,6 +12,7 @@ import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as Metrics from "../observability/Metrics.ts";
+import { isAdmissionClosed } from "../preparedUpdates/admission.ts";
 import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
@@ -114,11 +116,16 @@ export const layer = HttpApiBuilder.group(
                 effect.pipe(Effect.withParentSpan(relayParent.value), withRelayClientTracing)
             : (effect) => effect,
           Effect.catchCause((cause) =>
-            Effect.logWarning("Webhook delivery failed").pipe(
-              Effect.annotateLogs({ hookId: params.hookId }),
-              Effect.andThen(Effect.logDebug("Webhook delivery failure cause", { cause })),
-              Effect.as({ _tag: "error" as const }),
-            ),
+            Effect.gen(function* () {
+              if (isAdmissionClosed(Option.getOrUndefined(Cause.findErrorOption(cause)))) {
+                return { _tag: "maintenance" as const };
+              }
+              yield* Effect.logWarning("Webhook delivery failed").pipe(
+                Effect.annotateLogs({ hookId: params.hookId }),
+              );
+              yield* Effect.logDebug("Webhook delivery failure cause", { cause });
+              return { _tag: "error" as const };
+            }),
           ),
         );
 
@@ -137,6 +144,10 @@ export const layer = HttpApiBuilder.group(
           return json(429, { error: result.outcome }, result.outcome);
         case "expired":
           return json(410, { error: "delivery_too_old" }, "expired");
+        case "maintenance":
+          return json(503, { error: "update_in_progress" }, "update_in_progress", {
+            "retry-after": "30",
+          });
         case "error":
           return json(500, { error: "internal_error" }, "error");
       }

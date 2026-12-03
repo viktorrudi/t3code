@@ -1,3 +1,7 @@
+import {
+  isAdmissionClosed,
+  PreparedUpdateAdmissionClosedError,
+} from "../preparedUpdates/admission.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -229,7 +233,9 @@ export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDi
   },
 ) {
   override get message(): string {
-    return `Failed to dispatch orchestration command ${this.commandType} (${this.commandId}).`;
+    return isAdmissionClosed(this.cause)
+      ? new PreparedUpdateAdmissionClosedError().message
+      : `Failed to dispatch orchestration command ${this.commandType} (${this.commandId}).`;
   }
 }
 

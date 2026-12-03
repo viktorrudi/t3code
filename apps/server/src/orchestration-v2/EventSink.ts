@@ -1,4 +1,8 @@
 import {
+  PreparedUpdateAdmission,
+  PreparedUpdateAdmissionClosedError,
+} from "../preparedUpdates/admission.ts";
+import {
   CommandId,
   type OrchestrationV2Run,
   OrchestrationV2DomainEvent,
@@ -40,6 +44,19 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as DeferredThreadTitles from "./personal/DeferredThreadTitles.ts";
+
+// These effects finish admitted work; new effect types default to fenced admission.
+const drainEffects = new Set<EffectOutbox.OrchestrationEffectRequestV2["type"]>([
+  "provider-session.detach",
+  "provider-turn.interrupt",
+  "runtime-request.respond",
+  "checkpoint.capture",
+  "scheduled-tasks.cleanup",
+  "terminal.cleanup",
+  "preview.cleanup",
+  "attachment.cleanup",
+  "delegated-tasks.stop",
+]);
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -285,6 +302,7 @@ const layerBase: Layer.Layer<
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const updateAdmission = yield* PreparedUpdateAdmission;
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -815,6 +833,21 @@ const layerBase: Layer.Layer<
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
           }
 
+          if (
+            updateAdmission.release !== null &&
+            (input.events.some(
+              (event) =>
+                ((event.type === "run.created" || event.type === "run.updated") &&
+                  ["queued", "preparing", "starting", "running", "waiting"].includes(
+                    event.payload.status,
+                  )) ||
+                (event.type === "subagent.updated" &&
+                  ["pending", "starting", "running", "waiting"].includes(event.payload.status)),
+            ) ||
+              input.effects.some((effect) => !drainEffects.has(effect.request.type)))
+          )
+            return yield* new PreparedUpdateAdmissionClosedError();
+
           // Planning does not lock the source. Once deletion commits, maintenance
           // can remove its checkpoints, so a new fork must not revive that history.
           if (input.commandType === "thread.fork") {
@@ -1257,7 +1290,7 @@ const layerBase: Layer.Layer<
           ),
         ),
       commitCommand: (input) =>
-        commitCommandEffect(input).pipe(
+        updateAdmission.lock.withPermit(commitCommandEffect(input)).pipe(
           Effect.mapError(
             (cause) =>
               new EventSinkWriteError({

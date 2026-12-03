@@ -1,6 +1,8 @@
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 interface Admission {
@@ -35,3 +37,24 @@ export const withStart = Effect.fn("PreparedUpdates.admitStart")(function* <A, E
   yield* attempt;
   return yield* effect;
 });
+
+export class PreparedUpdateAdmissionClosedError extends Schema.TaggedError<PreparedUpdateAdmissionClosedError>()(
+  "PreparedUpdateAdmissionClosedError",
+  {},
+) {
+  override get message(): string {
+    return "This environment is installing a prepared update. Retry after the update or recovery finishes.";
+  }
+}
+
+const isAdmissionClosedError = Schema.is(PreparedUpdateAdmissionClosedError);
+
+export const isAdmissionClosed = (error: unknown): boolean => {
+  const seen = new Set<unknown>();
+  while (Predicate.isObject(error) && !seen.has(error)) {
+    if (isAdmissionClosedError(error)) return true;
+    seen.add(error);
+    error = error.cause;
+  }
+  return false;
+};

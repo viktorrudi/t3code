@@ -110,6 +110,24 @@ export const acceptImmediateWebhookDedupe = Effect.fn(
   return "run" as const;
 });
 
+export const persistImmediateWebhook = Effect.fn("ScheduledTaskService.persistImmediateWebhook")(
+  function* (task: ScheduledTask, request: WebhookRequest, deliveryId: string, now: number) {
+    const sql = yield* SqlClient.SqlClient;
+    const requestJson = yield* encodePendingRequest({
+      method: request.method,
+      path: request.path,
+      query: request.query,
+      headers: request.headers,
+      bodyText: request.bodyText,
+    });
+    yield* sql`INSERT INTO scheduled_task_webhook_pending
+    (delivery_id, task_id, coalesce_key, due_at, state, task_json, request_json, delivery_ids_json)
+    VALUES (${deliveryId}, ${task.id}, ${deliveryId}, ${now}, 'dispatching',
+      ${yield* encodePendingTask(task)}, ${requestJson}, json_array(${deliveryId}))
+    ON CONFLICT (delivery_id) DO NOTHING`;
+  },
+);
+
 const PendingTaskJson = Schema.fromJsonString(ScheduledTask);
 export const encodePendingTask = Schema.encodeEffect(PendingTaskJson);
 export const decodePendingTask = Schema.decodeUnknownEffect(PendingTaskJson);
