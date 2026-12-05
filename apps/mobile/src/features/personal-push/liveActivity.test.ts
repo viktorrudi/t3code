@@ -1,0 +1,83 @@
+import { expect, it, vi } from "vite-plus/test";
+import { Atom, AsyncResult } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { AppState } from "react-native";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import {
+  getAgentLiveActivities,
+  startAgentLiveActivity,
+} from "../agent-awareness/agentLiveActivity";
+import { syncPersonalLiveActivity, savePersonalLiveActivityEnabled } from "./liveActivity";
+
+vi.mock("expo-constants", () => ({ default: { expoConfig: { scheme: "t3code-personal" } } }));
+vi.mock("react-native", () => ({ AppState: { currentState: "active" } }));
+vi.mock("../../state/atom-registry", async () => {
+  const { AtomRegistry } = await import("effect/reactivity");
+  return { appAtomRegistry: AtomRegistry.make() };
+});
+vi.mock("../../state/preferences", async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  return {
+    mobilePreferencesAtom: Atom.make(AsyncResult.success({ personalLiveActivityEnabled: false })),
+    saveMobilePreferences: { run: vi.fn(() => Effect.void) },
+  };
+});
+vi.mock("../agent-awareness/agentLiveActivity", () => ({
+  getAgentLiveActivities: vi.fn(),
+  startAgentLiveActivity: vi.fn(),
+}));
+
+it("defaults off, starts only in foreground, observes token rotation, resumes after end and cleans up on disable", async () => {
+  appAtomRegistry.set(
+    mobilePreferencesAtom as Atom.Writable<
+      AsyncResult.AsyncResult<{ personalLiveActivityEnabled: boolean }>
+    >,
+    AsyncResult.success({ personalLiveActivityEnabled: false }),
+  );
+  vi.mocked(getAgentLiveActivities).mockReturnValue([]);
+  const register = vi.fn(async (_token: string | null) => {});
+  await syncPersonalLiveActivity(register);
+  expect(startAgentLiveActivity).not.toHaveBeenCalled();
+  appAtomRegistry.set(
+    mobilePreferencesAtom as Atom.Writable<
+      AsyncResult.AsyncResult<{ personalLiveActivityEnabled: boolean }>
+    >,
+    AsyncResult.success({ personalLiveActivityEnabled: true }),
+  );
+  AppState.currentState = "background";
+  await syncPersonalLiveActivity(register);
+  expect(startAgentLiveActivity).not.toHaveBeenCalled();
+  const remove = vi.fn();
+  const activity = {
+    getId: () => "activity",
+    getPushToken: async () => "initial",
+    addPushTokenListener: vi.fn((_listener: (event: { pushToken: string }) => void) => ({
+      remove,
+    })),
+    end: vi.fn(async () => {}),
+  };
+  vi.mocked(startAgentLiveActivity).mockReturnValue(activity as never);
+  AppState.currentState = "active";
+  await syncPersonalLiveActivity(register);
+  expect(register).toHaveBeenLastCalledWith("initial");
+  const listener = activity.addPushTokenListener.mock.calls[0]?.[0] as unknown as (event: {
+    pushToken: string;
+  }) => void;
+  listener({ pushToken: "rotated" });
+  expect(register).toHaveBeenLastCalledWith("rotated");
+  await syncPersonalLiveActivity(register);
+  expect(startAgentLiveActivity).toHaveBeenCalledTimes(2);
+  vi.mocked(getAgentLiveActivities).mockReturnValue([activity as never]);
+  appAtomRegistry.set(
+    mobilePreferencesAtom as Atom.Writable<
+      AsyncResult.AsyncResult<{ personalLiveActivityEnabled: boolean }>
+    >,
+    AsyncResult.success({ personalLiveActivityEnabled: false }),
+  );
+  await syncPersonalLiveActivity(register);
+  expect(activity.end).toHaveBeenCalledWith("immediate");
+  expect(remove).toHaveBeenCalled();
+  expect(register).toHaveBeenLastCalledWith(null);
+  await savePersonalLiveActivityEnabled(false);
+});

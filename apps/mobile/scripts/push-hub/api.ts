@@ -1,8 +1,12 @@
 import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
-import { DeviceRegistration } from "../../src/features/personal-push/protocol.ts";
+import {
+  ActivityRegistration,
+  DeviceRegistration,
+} from "../../src/features/personal-push/protocol.ts";
 import type { HubState } from "./store.ts";
 
+const decodeActivityRegistration = Schema.decodeUnknownSync(ActivityRegistration);
 const decodeDeviceRegistration = Schema.decodeUnknownSync(DeviceRegistration);
 export function hashCredential(value: string): string {
   return NodeCrypto.createHash("sha256").update(value).digest("hex");
@@ -35,4 +39,15 @@ export function registerDevice(
     credentialHash: hashCredential(credential),
   });
   return Boolean(newPair);
+}
+
+export function registerActivity(state: HubState, deviceId: string, body: unknown) {
+  const { token } = decodeActivityRegistration(body);
+  state.activities = (state.activities ?? []).filter(
+    (activity) => activity.deviceId !== deviceId && activity.token !== token,
+  );
+  if (token) state.activities.push({ deviceId, token });
+}
+export function invalidateActivity(state: HubState, token: string) {
+  state.activities = (state.activities ?? []).filter((activity) => activity.token !== token);
 }

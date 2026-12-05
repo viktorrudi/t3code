@@ -67,6 +67,20 @@ export function makeApnsWidgetSender(config: ApnsConfig) {
     );
 }
 
+export function makeApnsActivitySender(config: ApnsConfig) {
+  const post = makeApnsClient(config);
+  return (token: string, payload: unknown) =>
+    post(
+      token,
+      {
+        "apns-topic": `${config.bundleId}.push-type.liveactivity`,
+        "apns-push-type": "liveactivity",
+        "apns-priority": "5",
+      },
+      payload,
+    );
+}
+
 function makeApnsClient(config: ApnsConfig) {
   let cached: { token: string; expiresAt: number } | undefined;
   return async (

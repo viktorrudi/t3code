@@ -6,19 +6,34 @@ import * as Schema from "effect/Schema";
 import { AppState, Platform } from "react-native";
 import { HubCredential, HubStatus, hubOrigin } from "./protocol";
 
+import {
+  personalLiveActivityEnabled,
+  savePersonalLiveActivityEnabled,
+  syncPersonalLiveActivity,
+} from "./liveActivity";
+
 export const personalPushAvailable =
   Platform.OS === "ios" && Constants.expoConfig?.extra?.iosForkProductionPush === true;
 const storageKey = "personal-notification-hub";
 type State = {
+  readonly liveActivity: boolean;
   readonly configured: boolean;
   readonly busy: boolean;
   readonly preview: boolean;
   readonly error: "permission" | "registration" | "connection" | null;
   readonly status: HubStatus | null;
 };
-let state: State = { configured: false, busy: false, preview: true, error: null, status: null };
+let state: State = {
+  liveActivity: false,
+  configured: false,
+  busy: false,
+  preview: true,
+  error: null,
+  status: null,
+};
 const listeners = new Set<() => void>();
 let serial = Promise.resolve();
+let activitySerial = Promise.resolve();
 export const getPersonalPushState = () => state;
 export function subscribePersonalPush(listener: () => void) {
   listeners.add(listener);
@@ -38,13 +53,20 @@ async function readCredential(): Promise<HubCredential | null> {
   try {
     return decodeHubCredential(JSON.parse(value));
   } catch {
+    await savePersonalLiveActivityEnabled(false);
+    await syncPersonalLiveActivity(async () => {});
     await SecureStore.deleteItemAsync(storageKey);
-    update({ configured: false, status: null, error: "registration" });
+    update({ liveActivity: false, configured: false, status: null, error: "registration" });
     return null;
   }
 }
-async function request(credential: HubCredential, method: "POST" | "DELETE", body?: unknown) {
-  const response = await fetch(`${hubOrigin(credential.origin)}/register`, {
+async function request(
+  credential: HubCredential,
+  method: "POST" | "DELETE",
+  body?: unknown,
+  path = "/register",
+) {
+  const response = await fetch(`${hubOrigin(credential.origin)}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${credential.credential}`,
@@ -84,7 +106,10 @@ function enqueue(operation: () => Promise<void>) {
 async function register(credential: HubCredential) {
   update({ configured: true, preview: credential.preview });
   const permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted) throw new Error("permission");
+  if (!permission.granted) {
+    await syncActivityRegistration();
+    throw new Error("permission");
+  }
   const token = await Notifications.getDevicePushTokenAsync();
   if (token.type !== "ios" || typeof token.data !== "string") throw new Error("registration");
   const status = await request(credential, "POST", {
@@ -93,6 +118,29 @@ async function register(credential: HubCredential) {
     preview: credential.preview,
   });
   update({ error: null, status });
+  await syncActivityRegistration();
+}
+async function syncActivityRegistration() {
+  await syncPersonalLiveActivity((token) => {
+    const next = activitySerial.then(async () => {
+      if (token && !personalLiveActivityEnabled()) return;
+      const current = await readCredential();
+      if (current && (token || state.liveActivity))
+        await request(current, "POST", { token }, "/activity");
+    });
+    activitySerial = next.catch(() => {
+      update({ error: "connection" });
+    });
+    return next;
+  });
+  update({ liveActivity: personalLiveActivityEnabled() });
+}
+export function setPersonalLiveActivity(enabled: boolean) {
+  return enqueue(async () => {
+    await savePersonalLiveActivityEnabled(enabled);
+    const credential = await readCredential();
+    if (credential) await syncActivityRegistration();
+  });
 }
 export function refreshPersonalPush() {
   return enqueue(async () => {
@@ -143,14 +191,18 @@ export function disconnectPersonalPush() {
         if (!(error instanceof Error && error.message === "registration")) throw error;
       }
     }
+    await savePersonalLiveActivityEnabled(false);
+    await syncPersonalLiveActivity(async () => {});
     await SecureStore.deleteItemAsync(storageKey);
-    update({ configured: false, error: null, status: null });
+    update({ liveActivity: false, configured: false, error: null, status: null });
   });
 }
 export function forgetPersonalPush() {
   return enqueue(async () => {
+    await savePersonalLiveActivityEnabled(false);
+    await syncPersonalLiveActivity(async () => {});
     await SecureStore.deleteItemAsync(storageKey);
-    update({ configured: false, error: null, status: null });
+    update({ liveActivity: false, configured: false, error: null, status: null });
   });
 }
 export function installPersonalPushRegistration() {

@@ -176,8 +176,10 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   {
     bundleIdentifier: `${iosBundleIdentifier}.widgets`,
     groupIdentifier: `group.${iosBundleIdentifier}`,
-    enablePushNotifications: !isIosFork,
-    // Frequent updates need the iOS entitlement to avoid early throttling.
+    enablePushNotifications:
+      !isIosFork ||
+      (APP_VARIANT === "production" && !isIosForkDeviceBuild && !isIosPersonalTeamBuild),
+    // Expo sets NSSupportsLiveActivitiesFrequentUpdates in the app Info.plist.
     frequentUpdates: true,
     enableAndroid: true,
     widgets: [

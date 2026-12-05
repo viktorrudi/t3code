@@ -64,6 +64,8 @@ export interface AgentActivityText {
 }
 
 export interface AgentActivityProps {
+  readonly urlScheme?: string;
+  readonly personalSummary?: string;
   readonly text?: AgentActivityText;
   readonly title: string;
   readonly subtitle: string;
@@ -100,7 +102,7 @@ function AgentActivity(
       case "waiting_for_approval":
         return isLightScheme ? "#d97706" : "#fcd34d";
       case "waiting_for_input":
-        return isLightScheme ? "#4f46e5" : "#a5b4fc";
+        return isLightScheme ? "#d97706" : "#fcd34d";
       case "failed":
         return isLightScheme ? "#dc2626" : "#fca5a5";
       case "completed":
@@ -133,7 +135,6 @@ function AgentActivity(
   const row1 = ordered[1];
   const row2 = ordered[2];
   const row3 = ordered[3];
-  const row4 = ordered[4];
 
   const attentionRows = activities.filter(
     (row) => row.phase === "waiting_for_approval" || row.phase === "waiting_for_input",
@@ -155,14 +156,16 @@ function AgentActivity(
     : (text?.workCompleted ?? "Agent work completed");
 
   const agentWord = props.activeCount === 1 ? "agent" : "agents";
-  const agentsLabel = allDone
-    ? outcomeLabel
-    : environment.isStale
-      ? (text?.statusOutOfDate ?? "Agent status out of date")
-      : (text?.activeAgents[String(props.activeCount)] ??
-        `${props.activeCount} active ${agentWord}`);
+  const agentsLabel =
+    (!environment.isStale ? props.personalSummary : undefined) ??
+    (allDone
+      ? outcomeLabel
+      : environment.isStale
+        ? (text?.statusOutOfDate ?? "Agent status out of date")
+        : (text?.activeAgents[String(props.activeCount)] ??
+          `${props.activeCount} active ${agentWord}`));
   const attentionSuffix =
-    attentionRows.length > 0
+    !props.personalSummary && attentionRows.length > 0
       ? (text?.needAttention[String(attentionRows.length)] ??
         `${attentionRows.length} need${attentionRows.length === 1 ? "s" : ""} attention`)
       : "";
@@ -178,7 +181,7 @@ function AgentActivity(
   const deepLinkRow = attentionRow ?? row0;
   const deepLink =
     deepLinkRow && deepLinkRow.deepLink.startsWith("/") && !deepLinkRow.deepLink.startsWith("//")
-      ? `t3code://${deepLinkRow.deepLink.slice(1)}`
+      ? `${props.urlScheme ?? "t3code"}://${deepLinkRow.deepLink.slice(1)}`
       : null;
   const linkModifiers = deepLink ? [widgetURL(deepLink)] : [];
 
@@ -308,7 +311,6 @@ function AgentActivity(
         {row1 ? renderCompactRow(row1) : null}
         {row2 ? renderCompactRow(row2) : null}
         {row3 ? renderCompactRow(row3) : null}
-        {row4 ? renderCompactRow(row4) : null}
       </VStack>
     ),
     bannerSmall: (

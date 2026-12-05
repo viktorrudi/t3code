@@ -5,7 +5,14 @@ import {
   disconnectPersonalPush,
   forgetPersonalPush,
   getPersonalPushState,
+  setPersonalLiveActivity,
 } from "./registration";
+
+vi.mock("./liveActivity", () => ({
+  personalLiveActivityEnabled: vi.fn(() => false),
+  savePersonalLiveActivityEnabled: vi.fn(),
+  syncPersonalLiveActivity: vi.fn(),
+}));
 
 vi.mock("expo-constants", () => ({
   default: { expoConfig: { extra: { iosForkProductionPush: true } } },
@@ -49,4 +56,37 @@ it("can forget an unreachable hub and pair a replacement without reinstalling", 
   expect(getPersonalPushState()).toMatchObject({ configured: true, error: null });
   expect(saved).toContain("replacement.tail123.ts.net");
   await disconnectPersonalPush();
+});
+
+it("registers the activity update token separately from the alert token and unregisters on disable", async () => {
+  const live = await import("./liveActivity");
+  vi.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      origin: "https://hub.tail123.ts.net",
+      deviceId: "00000000-0000-0000-0000-000000000001",
+      credential: "a".repeat(43),
+      preview: true,
+    }),
+  );
+  vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(true);
+  vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
+    await register("b".repeat(64));
+  });
+  using request = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ environments: [], deliveryError: null }), { status: 200 }),
+    );
+  await setPersonalLiveActivity(true);
+  expect(request.mock.calls.at(-1)).toMatchObject([
+    "https://hub.tail123.ts.net/activity",
+    { method: "POST", body: JSON.stringify({ token: "b".repeat(64) }) },
+  ]);
+  vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(false);
+  vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
+    await register(null);
+  });
+  await setPersonalLiveActivity(false);
+  expect(request.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({ token: null }));
 });

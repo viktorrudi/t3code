@@ -5,8 +5,15 @@ import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 import { EnvironmentId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import { hubOrigin } from "../../src/features/personal-push/protocol.ts";
-import { hashCredential, matchesCredential, registerDevice } from "./api.ts";
-import { makeApnsSender } from "./apns.ts";
+import {
+  registerActivity,
+  invalidateActivity,
+  hashCredential,
+  matchesCredential,
+  registerDevice,
+} from "./api.ts";
+import { aggregateActivity, activityDelivery, activityPayload } from "./activity.ts";
+import { makeApnsActivitySender, makeApnsSender } from "./apns.ts";
 import { prepareDelivery, finishDelivery } from "./delivery.ts";
 import { pairEnvironment, watchEnvironment } from "./environment.ts";
 import { notificationCandidates, plainPreview } from "./notifications.ts";
@@ -105,6 +112,12 @@ async function main() {
   {
     if (config.environments.length === 0) throw new Error("Configure at least one environment");
     const state = await readHubState(statePath);
+    const activityShells = new Map<
+      EnvironmentId,
+      ReadonlyMap<string, OrchestrationV2ThreadShell>
+    >();
+    const activitySent = new Map<string, { key: string; at: number }>();
+    const startedAt = Date.now();
     const health = {
       environments: config.environments.map((environment) => ({
         environmentId: environment.environmentId,
@@ -187,9 +200,23 @@ async function main() {
             response
               .writeHead(200, { "Content-Type": "application/json" })
               .end(JSON.stringify(health));
+          } else if (device && request.method === "POST" && request.url === "/activity") {
+            const previous = state.activities;
+            registerActivity(state, device.id, JSON.parse(text));
+            try {
+              await persist();
+            } catch (error) {
+              state.activities = previous;
+              throw error;
+            }
+            response
+              .writeHead(200, { "Content-Type": "application/json" })
+              .end(JSON.stringify(health));
           } else if (device && request.method === "DELETE" && request.url === "/register") {
             const previousDevices = state.devices;
             const previousPending = state.pending;
+            const previousActivities = state.activities;
+            state.activities = state.activities?.filter((value) => value.deviceId !== device.id);
             state.devices = state.devices.filter((value) => value.id !== device.id);
             state.pending = state.pending.filter((value) => value.deviceId !== device.id);
             try {
@@ -197,6 +224,7 @@ async function main() {
             } catch (error) {
               state.devices = previousDevices;
               state.pending = previousPending;
+              state.activities = previousActivities;
               throw error;
             }
             response.writeHead(204).end();
@@ -225,6 +253,7 @@ async function main() {
       server.listen(config.port, "127.0.0.1", resolve);
     });
     const send = makeApnsSender(config.apns);
+    const sendActivity = makeApnsActivitySender(config.apns);
     let delivering = false;
     let lastHealthWrite = 0;
     const timer = setInterval(() => {
@@ -241,6 +270,44 @@ async function main() {
           await transact(async () => {
             health.deliveryError = finishDelivery(state, delivery, Date.now(), result);
             await persist();
+          });
+        }
+        if (
+          state.activities?.length &&
+          (health.environments.every((environment) => environment.connected) ||
+            Date.now() - startedAt >= 30_000)
+        ) {
+          await transact(async () => {
+            const tokens = new Set(state.activities?.map((activity) => activity.token));
+            for (const token of activitySent.keys())
+              if (!tokens.has(token)) activitySent.delete(token);
+            const aggregate = aggregateActivity(activityShells);
+            for (const activity of state.activities ?? []) {
+              const delivery = activityDelivery(
+                activitySent.get(activity.token),
+                aggregate,
+                Date.now(),
+              );
+              if (!delivery) continue;
+              // Failed attempts are throttled too, but remain eligible for reconciliation.
+              const result = await sendActivity(
+                activity.token,
+                activityPayload(aggregate, delivery.event, delivery.at),
+              ).catch(() => ({ status: 503, reason: "TransportUnavailable" }));
+              activitySent.set(activity.token, {
+                key: result.status === 200 ? delivery.key : "",
+                at: delivery.at,
+              });
+              if (
+                result.status === 410 ||
+                result.reason === "BadDeviceToken" ||
+                (result.status === 200 && delivery.event === "end")
+              ) {
+                invalidateActivity(state, activity.token);
+                activitySent.delete(activity.token);
+                await persist();
+              }
+            }
           });
         }
         if (Date.now() - lastHealthWrite >= 30_000) {
@@ -272,6 +339,7 @@ async function main() {
               if (item.kind === "snapshot") initialized = true;
               if (!initialized) return;
               health.environments[index]!.connected = true;
+              activityShells.set(environment.environmentId, threads);
               const candidates = notificationCandidates(
                 environment.environmentId,
                 threads,
@@ -312,6 +380,9 @@ async function main() {
           );
         } catch {
           health.environments[index]!.connected = false;
+        } finally {
+          health.environments[index]!.connected = false;
+          activityShells.delete(environment.environmentId);
         }
         if (!shutdown.signal.aborted)
           await new Promise<void>((resolve) => {

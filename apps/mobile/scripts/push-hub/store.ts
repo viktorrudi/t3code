@@ -10,6 +10,7 @@ export interface HubDevice {
   readonly preview: boolean;
 }
 export interface HubState {
+  activities?: import("./activity.ts").ActivityToken[];
   devices: HubDevice[];
   observed: Record<string, string | null>;
   seeded: Record<string, boolean>;
