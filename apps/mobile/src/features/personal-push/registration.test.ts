@@ -6,6 +6,7 @@ import {
   forgetPersonalPush,
   getPersonalPushState,
   setPersonalLiveActivity,
+  refreshPersonalPush,
 } from "./registration";
 
 vi.mock("./liveActivity", () => ({
@@ -89,4 +90,23 @@ it("registers the activity update token separately from the alert token and unre
   });
   await setPersonalLiveActivity(false);
   expect(request.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({ token: null }));
+  vi.mocked(live.syncPersonalLiveActivity).mockRejectedValue(new Error("liveActivityUnavailable"));
+  await refreshPersonalPush();
+  expect(getPersonalPushState()).toMatchObject({
+    error: null,
+    status: { deliveryError: null },
+    liveActivityError: "unavailable",
+  });
+  vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
+    await register("b".repeat(64));
+  });
+  vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(true);
+  request.mockImplementation(
+    async (url) =>
+      new Response(JSON.stringify({ environments: [], deliveryError: null }), {
+        status: String(url).endsWith("/activity") ? 503 : 200,
+      }),
+  );
+  await refreshPersonalPush();
+  expect(getPersonalPushState()).toMatchObject({ error: null, liveActivityError: "connection" });
 });

@@ -553,6 +553,16 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     );
   });
 
+  it("preserves personal activities when the relay is deactivated", () => {
+    const end = vi.fn(() => Promise.resolve());
+    widgetMocks.getInstances.mockReturnValue([{ end }] as never);
+    const previous = Constants.expoConfig;
+    Constants.expoConfig = { ...previous, extra: { ...previous?.extra, iosFork: true } } as never;
+    setAgentAwarenessRelayTokenProvider(null);
+    expect(end).not.toHaveBeenCalled();
+    Constants.expoConfig = previous;
+  });
+
   it("ends local Live Activities and stops foreground reconciliation on cloud sign-out", () => {
     const end = vi.fn(() => Promise.resolve());
     const activity = {
