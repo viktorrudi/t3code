@@ -90,7 +90,6 @@ private final class ComposerTextView: UITextView {
   var onPasteText: ((String, NSRange) -> Void)?
   var clipboardFragment = ""
   var onSubmit: ((Bool) -> Void)?
-  var captureReturn = false
   var isReadOnly = false
   var textPasteThresholdBytes = 0
   var maxInputChars = Int.max
@@ -486,6 +485,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   private var shouldAutoFocus = false
   private var didAutoFocus = false
   private var isReadOnly = false
+  var captureReturn = false
   private var isApplyingControlledValue = false
   private var nativeEventCount = 0
   // Count of the latest intercepted paste, so a flush can tell whether JS has received it.
