@@ -205,7 +205,10 @@ const CommandRow = memo(function CommandRow(props: {
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      className={cn("flex-row items-center gap-2.5 border-border px-3.5 py-2.5 active:opacity-60", props.isDefault && "bg-primary/15")}
+      className={cn(
+        "flex-row items-center gap-2.5 border-border px-3.5 py-2.5 active:opacity-60",
+        props.isDefault && "bg-primary/15",
+      )}
       style={{ borderBottomWidth: props.isLast ? 0 : StyleSheet.hairlineWidth }}
     >
       {props.item.type === "path" ? (
@@ -233,7 +236,8 @@ const CommandRow = memo(function CommandRow(props: {
         <Text
           ellipsizeMode="tail"
           className={cn(
-            "shrink text-base font-t3-medium text-foreground",
+            "text-base font-t3-medium text-foreground",
+            twoLines ? "shrink" : "shrink-0",
             props.item.type === "thread" && "max-w-[45%]",
           )}
           numberOfLines={1}

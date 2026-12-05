@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { T, useGT, Var } from "gt-react-native";
 import { Pressable } from "react-native";
 import type { EnvironmentMachineKind } from "@t3tools/contracts";
@@ -30,15 +31,18 @@ export function DraftEnvironmentControl(props: {
       className="flex-row items-center gap-1.5 rounded-xl px-3 py-2 active:opacity-65"
     >
       <EnvironmentMachineSymbol
+        accessibilityLabel={props.label}
         kind={props.machineKind}
         size={13}
         tintColorClassName="accent-icon-muted"
       />
-      <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
-        <T>
-          on <Var>{props.label}</Var>
-        </T>
-      </Text>
+      {Constants.expoConfig?.extra?.iosFork !== true ? (
+        <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
+          <T>
+            on <Var>{props.label}</Var>
+          </T>
+        </Text>
+      ) : null}
       <SymbolView name="chevron.right" size={11} tintColorClassName="accent-icon-muted" />
       {disconnected ? <ConnectionStatusDot state="error" pulse={false} size={6} /> : null}
     </Pressable>

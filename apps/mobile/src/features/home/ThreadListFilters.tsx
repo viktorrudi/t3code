@@ -1,3 +1,10 @@
+import Constants from "expo-constants";
+import { useAtomValue } from "@effect/atom-react";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
+import {
+  EnvironmentMachineSymbol,
+  ENVIRONMENT_MACHINE_MENU_SYMBOLS,
+} from "../../components/EnvironmentMachineSymbol";
 import { SensoneoFilterButton } from "./SensoneoFilterButton";
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
@@ -20,6 +27,7 @@ export function ThreadListFilters(props: {
   readonly gutter: number;
 }) {
   const gt = useGT();
+  const machines = useAtomValue(threadListEnvironmentsAtom).machineByEnvironmentId;
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
@@ -35,7 +43,17 @@ export function ThreadListFilters(props: {
     >
       <ListFilterMenu
         label={selectedEnvironment?.label ?? gt("All environments")}
-        accessibilityLabel={gt("Filter threads by environment")}
+        mark={
+          Constants.expoConfig?.extra?.iosFork === true && selectedEnvironment ? (
+            <EnvironmentMachineSymbol
+              kind={machines.get(selectedEnvironment.environmentId) ?? "server"}
+              accessibilityLabel={selectedEnvironment.label}
+              size={18}
+              tintColorClassName="accent-icon-muted"
+            />
+          ) : undefined
+        }
+        accessibilityLabel={selectedEnvironment?.label ?? gt("Filter threads by environment")}
         active={selectedEnvironment !== undefined}
         actions={[
           {
@@ -46,6 +64,8 @@ export function ThreadListFilters(props: {
           ...props.environments.map((environment) => ({
             id: JSON.stringify(environment.environmentId),
             title: environment.label,
+            image:
+              ENVIRONMENT_MACHINE_MENU_SYMBOLS[machines.get(environment.environmentId) ?? "server"],
             state:
               environment.environmentId === props.selectedEnvironmentId
                 ? ("on" as const)

@@ -3381,6 +3381,7 @@
   "ac5b05158f60c006": "Install {product} {version}. The server will restart and reconnect. Running threads may be interrupted.",
   "829107ddce8e638d": "Updated to {version}.",
   "470bcdcc9f7a3dee": "Connection",
+  "4bef2d9a38e92cf5": "Icon",
   "103178edf3da1bcd": "This connection does not have permission to manage the environment.",
   "cc1c68228ae59262": "You are up to date.",
   "40c4c31be0a4151b": "Update the desktop app on this machine.",

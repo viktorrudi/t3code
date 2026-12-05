@@ -1,5 +1,6 @@
 import { useGT, useMessages } from "gt-react-native";
 
+import type { ReactNode } from "react";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import type { EnvironmentId, ProjectId, ThreadId, ThreadIssueLink } from "@t3tools/contracts";
@@ -27,6 +28,7 @@ export function ThreadHeader(props: {
   };
   /** Project and machine; a linked ticket takes their place. */
   readonly subtitle: string;
+  readonly environmentMark?: ReactNode;
   /** The thread this one was delegated or sent from. */
   readonly origin?: string | null;
   readonly statusSubtitle?: string | null;
@@ -82,6 +84,7 @@ export function ThreadHeader(props: {
   return (
     <AppBar
       title={props.title}
+      subtitleMark={props.environmentMark}
       subtitle={[props.statusSubtitle, jira.summary ?? props.subtitle, props.origin]
         .filter(Boolean)
         .join(" · ")}

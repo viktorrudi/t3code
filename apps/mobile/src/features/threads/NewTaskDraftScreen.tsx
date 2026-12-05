@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { T, useGT, useMessages } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -890,11 +891,13 @@ export function NewTaskDraftScreen(props: {
           disabled={isComposerInteractionLocked}
           renderIcon={(size) => (
             <EnvironmentMachineSymbol
+              accessibilityLabel={selectedEnvironmentLabel}
               kind={resolveEnvironmentMachineKind(selectedEnvironmentServerConfig)}
               size={size}
               tintColorClassName="accent-icon-muted"
             />
           )}
+          iconOnly={Constants.expoConfig?.extra?.iosFork === true}
           label={selectedEnvironmentLabel}
           maxWidth="100%"
           onPress={() => openContextPicker("NewTaskEnvironment")}

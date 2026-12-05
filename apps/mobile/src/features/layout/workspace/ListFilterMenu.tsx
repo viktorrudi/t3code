@@ -1,4 +1,5 @@
-import { Pressable } from "react-native";
+import type { ReactNode } from "react";
+import { Pressable, View } from "react-native";
 import { Chip } from "../../../components/ui/Chip";
 import { Menu } from "../../../components/ui/Menu";
 import type { MenuProps } from "../../../components/ui/Menu.types";
@@ -6,6 +7,7 @@ import { useAppearancePreferences } from "../../settings/appearance/AppearancePr
 
 export function ListFilterMenu(props: {
   readonly label: string;
+  readonly mark?: ReactNode;
   readonly accessibilityLabel: string;
   readonly active?: boolean;
   readonly icon?: boolean;
@@ -25,14 +27,18 @@ export function ListFilterMenu(props: {
         accessibilityState={{ selected: Boolean(props.active) }}
         hitSlop={6}
       >
-        <Chip
-          label={props.label}
-          selected={props.active}
-          icon={props.icon ? "line.3.horizontal.decrease" : undefined}
-          trailingIcon={props.icon ? undefined : "chevron.down"}
-          glass
-          colorScheme={themeAppearance}
-        />
+        {props.mark ? (
+          <View className="min-h-8 items-center justify-center px-3">{props.mark}</View>
+        ) : (
+          <Chip
+            label={props.label}
+            selected={props.active}
+            icon={props.icon ? "line.3.horizontal.decrease" : undefined}
+            trailingIcon={props.icon ? undefined : "chevron.down"}
+            glass
+            colorScheme={themeAppearance}
+          />
+        )}
       </Pressable>
     </Menu>
   );

@@ -1,3 +1,6 @@
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import Constants from "expo-constants";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -552,7 +555,9 @@ function ThreadRouteContent(
   const delegatedFromThread = useThreadShell(delegatedFromRef);
   const headerSubtitle = [
     selectedThreadProject?.title ?? null,
-    selectedEnvironmentConnection?.environmentLabel ?? null,
+    Constants.expoConfig?.extra?.iosFork === true
+      ? null
+      : (selectedEnvironmentConnection?.environmentLabel ?? null),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1039,6 +1044,16 @@ function ThreadRouteContent(
                 thread={selectedThread}
                 title={selectedThread.title}
                 subtitle={headerSubtitle}
+                environmentMark={
+                  Constants.expoConfig?.extra?.iosFork === true ? (
+                    <EnvironmentMachineSymbol
+                      kind={resolveEnvironmentMachineKind(serverConfig)}
+                      accessibilityLabel={selectedEnvironmentConnection?.environmentLabel ?? ""}
+                      size={12}
+                      tintColorClassName="accent-icon-muted"
+                    />
+                  ) : undefined
+                }
                 origin={headerOrigin}
                 statusSubtitle={threadStatusLabel}
                 gitControls={threadGitControlProps}

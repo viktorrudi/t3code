@@ -1,5 +1,6 @@
 import { useGT, useLocale, useMessages } from "gt-react-native";
 
+import { AppText } from "./AppText";
 import { Toolbar } from "./Toolbar";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import type { HeaderBarButtonMailSearchToolbarItem, SearchBarCommands } from "react-native-screens";
@@ -42,6 +43,24 @@ function mailMenuItems(items: ReadonlyArray<AppBarMenuItem>): MailMenu["items"] 
           onPress: item.onPress,
         },
   );
+}
+
+function createMarkedHeaderTitle(props: Pick<AppBarProps, "title" | "subtitle" | "subtitleMark">) {
+  return function MarkedHeaderTitle() {
+    return (
+      <View className="min-w-0 items-center">
+        <AppText numberOfLines={1} className="text-base font-t3-semibold text-foreground">
+          {props.title}
+        </AppText>
+        <View className="flex-row items-center gap-1">
+          <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
+            {props.subtitle}
+          </AppText>
+          {props.subtitleMark}
+        </View>
+      </View>
+    );
+  };
 }
 
 export function AppBar(props: AppBarProps) {
@@ -167,7 +186,8 @@ export function AppBar(props: AppBarProps) {
             !(props.guardBack && props.onBack),
           ...(props.guardBack ? { gestureEnabled: false } : undefined),
           title: props.title,
-          unstable_headerSubtitle: props.subtitle || undefined,
+          unstable_headerSubtitle: props.subtitleMark ? undefined : props.subtitle || undefined,
+          headerTitle: props.subtitleMark ? createMarkedHeaderTitle(props) : undefined,
           ...(props.matchSearchSurface
             ? { contentStyle: { backgroundColor: themeVariables["--color-sheet-solid"] } }
             : undefined),

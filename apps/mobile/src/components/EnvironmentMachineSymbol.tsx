@@ -20,7 +20,7 @@ export const ENVIRONMENT_MACHINE_MENU_SYMBOLS = {
   agents: "brain",
 } as const satisfies Record<EnvironmentMachineKind, AppSymbolName>;
 
-const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = {
+export const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = {
   server: msg("Server", { $context: "machine type" }),
   cloud: msg("Cloud VM"),
   linux: msg("Linux/WSL"),
@@ -36,11 +36,14 @@ export function EnvironmentMachineSymbol(props: {
   readonly size: number;
   readonly tintColorClassName: string;
   readonly tintColor?: string;
+  readonly accessibilityLabel?: string;
 }) {
   const m = useMessages();
   return (
     <SymbolView
-      accessibilityLabel={m(ENVIRONMENT_MACHINE_KIND_LABELS[props.kind])}
+      accessibilityLabel={
+        props.accessibilityLabel ?? m(ENVIRONMENT_MACHINE_KIND_LABELS[props.kind])
+      }
       name={ENVIRONMENT_MACHINE_SYMBOLS[props.kind]}
       size={props.size}
       tintColorClassName={props.tintColorClassName}

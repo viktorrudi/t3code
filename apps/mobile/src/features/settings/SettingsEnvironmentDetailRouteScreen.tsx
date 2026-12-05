@@ -1,3 +1,10 @@
+import Constants from "expo-constants";
+import { Menu } from "../../components/ui/Menu";
+import {
+  ENVIRONMENT_MACHINE_KIND_LABELS,
+  ENVIRONMENT_MACHINE_MENU_SYMBOLS,
+  EnvironmentMachineSymbol,
+} from "../../components/EnvironmentMachineSymbol";
 import { PreparedUpdateSection } from "./PreparedUpdateSection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -7,6 +14,9 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
+  AuthSettingsWriteScope,
+  ENVIRONMENT_MACHINE_KINDS,
+  resolveEnvironmentMachineKind,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
   type EnvironmentId,
@@ -19,7 +29,7 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
-import { Linking, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { m } from "../../i18n/messages";
 
@@ -74,6 +84,8 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const outdated =
     useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry
       .serverUpdateRequired === true;
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
@@ -216,6 +228,57 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onUpdate={connections.onUpdateEnvironment}
               />
             </SettingsSection>
+            {Constants.expoConfig?.extra?.iosFork === true && config ? (
+              <SettingsSection title={gt("Icon")}>
+                <Menu
+                  actions={ENVIRONMENT_MACHINE_KINDS.map((kind) => ({
+                    id: kind,
+                    title: messages(ENVIRONMENT_MACHINE_KIND_LABELS[kind]),
+                    image: ENVIRONMENT_MACHINE_MENU_SYMBOLS[kind],
+                    state: resolveEnvironmentMachineKind(config) === kind ? "on" : "off",
+                    attributes: { disabled: !canWriteSettings || busy },
+                  }))}
+                  onPressAction={({ nativeEvent }) => {
+                    const kind = ENVIRONMENT_MACHINE_KINDS.find(
+                      (kind) => kind === nativeEvent.event,
+                    );
+                    if (!kind || !canWriteSettings || busy) return;
+                    void run("icon", async () => {
+                      const result = await updateSettings({
+                        environmentId,
+                        input: {
+                          patch: {
+                            environmentIcon:
+                              kind === (config.environment.platform.machine ?? "server")
+                                ? null
+                                : kind,
+                          },
+                        },
+                      });
+                      if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
+                    });
+                  }}
+                >
+                  <Pressable
+                    disabled={!canWriteSettings || busy}
+                    accessibilityRole="button"
+                    accessibilityLabel={gt("Icon")}
+                    className="flex-row items-center gap-3 p-4"
+                  >
+                    <EnvironmentMachineSymbol
+                      kind={resolveEnvironmentMachineKind(config)}
+                      size={20}
+                      tintColorClassName="accent-icon-muted"
+                    />
+                    <Text className="text-base text-foreground">
+                      {messages(
+                        ENVIRONMENT_MACHINE_KIND_LABELS[resolveEnvironmentMachineKind(config)],
+                      )}
+                    </Text>
+                  </Pressable>
+                </Menu>
+              </SettingsSection>
+            ) : null}
             <EnvironmentRoutesSection
               environmentId={environmentId}
               connected={connected}
