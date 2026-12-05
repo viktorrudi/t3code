@@ -2,6 +2,7 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
+import Constants from "expo-constants";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
@@ -776,24 +777,69 @@ function ThreadSettingsModelListRow(props: {
 }) {
   const session = useThreadSettingsSession();
   const onPress = () => session.pressModel(props.option);
+  const descriptor = session.promptTraits.primarySelectDescriptor;
+  const inlineReasoning =
+    Constants.expoConfig?.extra?.iosFork === true &&
+    session.isDisplayed(props.option) &&
+    descriptor?.type === "select";
+  const current =
+    descriptor?.type === "select"
+      ? session.promptTraits.ultrathinkPromptControlled
+        ? "ultrathink"
+        : getProviderOptionCurrentValue(
+            descriptor,
+            session.displayedModelSelection,
+            session.reportedModelSelection,
+          )
+      : null;
 
   return (
-    <ModelRow
-      isFirst={props.isFirst}
-      isLast={props.isLast}
-      onPress={onPress}
-      isFavorite={session.favoriteKeys.has(props.option.key)}
-      favoritesLoaded={session.favoritesLoaded}
-      onToggleFavorite={() => session.toggleFavorite(props.option)}
-      onToggleHidden={
-        session.manageHidden && props.option.canHide
-          ? () => session.toggleHidden(props.option)
-          : undefined
-      }
-      hiddenUpdatePending={session.pendingHiddenKeys.has(props.option.key)}
-      option={props.option}
-      selected={session.isDisplayed(props.option)}
-    />
+    <View>
+      <ModelRow
+        isFirst={props.isFirst}
+        isLast={props.isLast}
+        onPress={onPress}
+        isFavorite={session.favoriteKeys.has(props.option.key)}
+        favoritesLoaded={session.favoritesLoaded}
+        onToggleFavorite={() => session.toggleFavorite(props.option)}
+        onToggleHidden={
+          session.manageHidden && props.option.canHide
+            ? () => session.toggleHidden(props.option)
+            : undefined
+        }
+        hiddenUpdatePending={session.pendingHiddenKeys.has(props.option.key)}
+        option={props.option}
+        selected={session.isDisplayed(props.option)}
+      />
+      {inlineReasoning ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerClassName="gap-1 px-5 pb-2"
+        >
+          {selectableChoices(descriptor).map((choice) => (
+            <Pressable
+              key={choice.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: choice.id === current }}
+              disabled={session.promptTraits.ultrathinkInBodyText}
+              className={cn("rounded-lg px-2 py-1", choice.id === current && "bg-primary/15")}
+              onPress={() => session.applyOptionChange(descriptor.id, choice.id)}
+            >
+              <Text
+                className={
+                  choice.id === current
+                    ? "text-xs font-t3-medium text-primary"
+                    : "text-xs text-foreground-muted"
+                }
+              >
+                {choice.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+    </View>
   );
 }
 
@@ -1013,6 +1059,11 @@ function ThreadSettingsOptionsItem(props: {
         layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
       >
         {session.displayedDescriptors.map((descriptor) => {
+          if (
+            Constants.expoConfig?.extra?.iosFork === true &&
+            descriptor.id === session.promptTraits.primarySelectDescriptor?.id
+          )
+            return null;
           if (descriptor.type === "select") {
             return (
               <Animated.View
