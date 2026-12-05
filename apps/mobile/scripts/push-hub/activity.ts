@@ -99,7 +99,7 @@ export function activityDelivery(
   now: number,
   end = false,
 ) {
-  const key = JSON.stringify([end, state]);
+  const key = end ? "end" : JSON.stringify(state);
   // An ended activity is gone on the phone; repeating the end only wastes APNs budget.
   if (previous?.key === key && (end || now - previous.at < 60_000)) return null;
   if (previous && now - previous.at < 5000) return null;
@@ -165,12 +165,13 @@ export class ActivityLifecycle {
     const ready =
       now - this.startedAt >= STARTUP_GRACE_MS ||
       this.environments.every((id) => this.shells.has(id));
-    if (state.activeCount > 0) this.idleSince = undefined;
+    // Never end on zero observations, e.g. a hub started without network.
+    if (state.activeCount > 0 || this.shells.size === 0) this.idleSince = undefined;
     else this.idleSince ??= now;
     return {
       state,
       deliver: ready,
-      end: state.activeCount === 0 && now - this.idleSince! >= IDLE_END_MS,
+      end: this.idleSince !== undefined && now - this.idleSince >= IDLE_END_MS,
     };
   }
 }

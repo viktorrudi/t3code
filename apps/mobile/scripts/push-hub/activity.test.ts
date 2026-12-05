@@ -77,6 +77,7 @@ it("coalesces updates, shows idle state as an update and sends a single end", ()
   const ended = activityDelivery(first, idle, 15_000, true)!;
   expect(ended.event).toBe("end");
   expect(activityDelivery(ended, idle, 1_000_000, true)).toBeNull();
+  expect(activityDelivery(ended, changed, 1_000_000, true)).toBeNull();
   expect(activityPayload(idle, "end", 15_000).aps).toMatchObject({
     timestamp: 15,
     event: "end",
@@ -140,6 +141,7 @@ it("keeps updating while an environment is down and ends only after five idle mi
   const one = EnvironmentId.make("one");
   const two = EnvironmentId.make("two");
   const lifecycle = new ActivityLifecycle([one, two], 0);
+  expect(lifecycle.current(1_000_000).end).toBe(false);
   const running = makeRawThreadShell({ status: "running", latestRunId: RunId.make("run") });
   lifecycle.observe(one, new Map([[running.id, running]]));
   // Startup waits briefly for every environment, then proceeds without the missing one.
