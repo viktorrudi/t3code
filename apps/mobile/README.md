@@ -144,9 +144,11 @@ The personal app's **Live Activity** setting is off by default. Connect notifica
 then enable it while the app is open. The hub combines paired environments into
 one card with up to four rows. A completed run remains unread until its shell's
 `lastVisitedAt` reaches `latestRunCompletedAt`; a missing visit counts as unread.
-Disconnected environments contribute no rows. The hub refreshes unchanged cards
-every minute to renew their two-minute stale date and ends the card when no rows
-remain. Reopening the app starts another card when the setting is enabled.
+A disconnected environment keeps its last rows for two minutes, then drops out.
+The hub refreshes unchanged cards every minute to renew their two-minute stale
+date, shows finished rows as soon as work stops, and ends the card once after
+five idle minutes. The app starts a card only while the hub reports work, so
+work that begins while the app is closed appears at the next foreground.
 Deploy the updated hub before shipping the phone toggle. Existing alert devices
 and alert delivery keep their current behavior without activity registrations.
 
