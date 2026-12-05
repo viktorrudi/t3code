@@ -47,7 +47,7 @@ export function PersonalPushSettings() {
                   void setPersonalLiveActivity(enabled);
                 }}
               />
-              {state.liveActivityError ? (
+              {state.liveActivity && state.liveActivityError ? (
                 <AppText className="text-base text-foreground-muted">
                   {state.liveActivityError === "unavailable"
                     ? gt("Live Activities are turned off in iOS Settings or unavailable.")

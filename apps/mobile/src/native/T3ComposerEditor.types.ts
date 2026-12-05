@@ -91,7 +91,7 @@ export interface ComposerEditorProps {
   readonly alternateSubmitTitle?: string;
   /** iOS consumes software Return through onReturnCaptured while a suggestion is available. */
   readonly captureReturn?: boolean;
-  /** Command chords (Ctrl on Android) reverse the configured follow-up behavior. */
   readonly onReturnCaptured?: () => void;
+  /** Command chords (Ctrl on Android) reverse the configured follow-up behavior. */
   readonly onSubmit?: (alternate: boolean) => void;
 }

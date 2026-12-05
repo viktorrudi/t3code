@@ -71,7 +71,12 @@ export function useThreadJiraMenu(
   const setLink = async (key: string, linked: boolean) => {
     if (linking) return;
     setLinking(true);
-    const result = await link({ environmentId, input: { threadId, key, linked } });
+    const result = await link({ environmentId, input: { threadId, key, linked } }).catch(
+      (cause: unknown) => {
+        setLinking(false);
+        throw cause;
+      },
+    );
     setLinking(false);
     const error = issueCommandError(result);
     if (error) Dialog.alert(gt("Could not update Jira link"), error);
