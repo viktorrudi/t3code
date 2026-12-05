@@ -17,6 +17,8 @@ export type ModelRowProps = {
   readonly hiddenUpdatePending?: boolean;
   readonly isFirst: boolean;
   readonly isLast: boolean;
+  /** Drawn inside the row's card, below the model line. */
+  readonly footer?: ReactNode;
 };
 
 export type ChoiceRowProps = {
@@ -44,122 +46,129 @@ export function ModelRowContent(
   const gt = useGT();
   return (
     <View
-      style={props.minimumHeight === undefined ? undefined : { minHeight: props.minimumHeight }}
       className={cn(
-        "mx-4 min-h-11 flex-row items-center gap-2 bg-grouped-card px-4",
+        "mx-4 bg-grouped-card px-4",
         props.selectedClassName,
         props.isFirst && "rounded-t-2xl",
         props.isLast ? "rounded-b-2xl" : "border-b border-border-subtle",
       )}
     >
-      <Pressable
-        accessibilityLabel={[props.option.label, props.option.subtitle].filter(Boolean).join(", ")}
-        accessibilityRole="radio"
-        accessibilityState={{
-          checked: props.selected,
-          disabled: props.option.isUnavailable === true || props.option.isHidden === true,
-        }}
-        className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
-        disabled={props.option.isUnavailable || props.option.isHidden}
-        onPress={props.onPress}
+      <View
+        style={props.minimumHeight === undefined ? undefined : { minHeight: props.minimumHeight }}
+        className="min-h-11 flex-row items-center gap-2"
       >
-        {props.leadingSelection}
-        <View className="min-w-0 flex-1">
-          <View className="flex-row items-center gap-2">
-            <Text
-              className="min-w-0 shrink text-base font-t3-medium text-foreground"
-              numberOfLines={props.labelNumberOfLines}
-            >
-              {props.option.label}
-            </Text>
-            {props.option.isDefault ? (
-              <View className="rounded-md bg-subtle-strong px-1.5 py-0.5">
-                <Text className="text-3xs font-t3-bold text-foreground-muted">
-                  {gt("Default", { $context: "badge on the default model" })}
-                </Text>
-              </View>
-            ) : null}
-            {props.option.isLegacy ? (
-              <View className="rounded-md bg-subtle px-1.5 py-0.5">
-                <Text className="text-3xs font-t3-bold text-foreground-muted">
-                  {gt("Legacy", { $context: "badge on an older model" })}
-                </Text>
-              </View>
-            ) : null}
-            {props.option.isHidden ? (
-              <Text className="text-xs text-foreground-muted">
-                {gt("Hidden", { $context: "model is hidden from the picker" })}
+        <Pressable
+          accessibilityLabel={[props.option.label, props.option.subtitle]
+            .filter(Boolean)
+            .join(", ")}
+          accessibilityRole="radio"
+          accessibilityState={{
+            checked: props.selected,
+            disabled: props.option.isUnavailable === true || props.option.isHidden === true,
+          }}
+          className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
+          disabled={props.option.isUnavailable || props.option.isHidden}
+          onPress={props.onPress}
+        >
+          {props.leadingSelection}
+          <View className="min-w-0 flex-1">
+            <View className="flex-row items-center gap-2">
+              <Text
+                className="min-w-0 shrink text-base font-t3-medium text-foreground"
+                numberOfLines={props.labelNumberOfLines}
+              >
+                {props.option.label}
               </Text>
-            ) : null}
-            {props.option.isUnavailable ? (
-              <Text className="text-xs text-foreground">
-                {gt("Unavailable", { $context: "model cannot be used" })}
+              {props.option.isDefault ? (
+                <View className="rounded-md bg-subtle-strong px-1.5 py-0.5">
+                  <Text className="text-3xs font-t3-bold text-foreground-muted">
+                    {gt("Default", { $context: "badge on the default model" })}
+                  </Text>
+                </View>
+              ) : null}
+              {props.option.isLegacy ? (
+                <View className="rounded-md bg-subtle px-1.5 py-0.5">
+                  <Text className="text-3xs font-t3-bold text-foreground-muted">
+                    {gt("Legacy", { $context: "badge on an older model" })}
+                  </Text>
+                </View>
+              ) : null}
+              {props.option.isHidden ? (
+                <Text className="text-xs text-foreground-muted">
+                  {gt("Hidden", { $context: "model is hidden from the picker" })}
+                </Text>
+              ) : null}
+              {props.option.isUnavailable ? (
+                <Text className="text-xs text-foreground">
+                  {gt("Unavailable", { $context: "model cannot be used" })}
+                </Text>
+              ) : null}
+            </View>
+            {props.option.subtitle ? (
+              <Text
+                className="text-xs text-foreground-muted"
+                numberOfLines={props.labelNumberOfLines}
+              >
+                {props.option.subtitle}
               </Text>
             ) : null}
           </View>
-          {props.option.subtitle ? (
-            <Text
-              className="text-xs text-foreground-muted"
-              numberOfLines={props.labelNumberOfLines}
-            >
-              {props.option.subtitle}
-            </Text>
-          ) : null}
-        </View>
-        {props.trailingSelection}
-      </Pressable>
-      {props.onToggleHidden ? (
+          {props.trailingSelection}
+        </Pressable>
+        {props.onToggleHidden ? (
+          <Pressable
+            accessibilityLabel={
+              props.option.isHidden
+                ? gt("Show model: {provider}, {model}", {
+                    provider: props.option.providerLabel,
+                    model: props.option.label,
+                  })
+                : gt("Hide model: {provider}, {model}", {
+                    provider: props.option.providerLabel,
+                    model: props.option.label,
+                  })
+            }
+            accessibilityRole="button"
+            accessibilityState={{ disabled: props.hiddenUpdatePending === true }}
+            className="min-h-11 min-w-11 items-center justify-center"
+            disabled={props.hiddenUpdatePending}
+            onPress={props.onToggleHidden}
+          >
+            <SymbolView
+              name={props.option.isHidden ? "eye.slash" : "eye"}
+              size={18}
+              tintColorClassName={props.option.isHidden ? "accent-icon-subtle" : "accent-icon"}
+              type="monochrome"
+            />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityLabel={
-            props.option.isHidden
-              ? gt("Show model: {provider}, {model}", {
+            props.isFavorite
+              ? gt("Remove from favorites: {provider}, {model}", {
                   provider: props.option.providerLabel,
                   model: props.option.label,
                 })
-              : gt("Hide model: {provider}, {model}", {
+              : gt("Add to favorites: {provider}, {model}", {
                   provider: props.option.providerLabel,
                   model: props.option.label,
                 })
           }
           accessibilityRole="button"
-          accessibilityState={{ disabled: props.hiddenUpdatePending === true }}
+          accessibilityState={{ disabled: !props.favoritesLoaded, selected: props.isFavorite }}
           className="min-h-11 min-w-11 items-center justify-center"
-          disabled={props.hiddenUpdatePending}
-          onPress={props.onToggleHidden}
+          disabled={!props.favoritesLoaded}
+          onPress={props.onToggleFavorite}
         >
           <SymbolView
-            name={props.option.isHidden ? "eye.slash" : "eye"}
+            name={props.isFavorite ? "star.fill" : "star"}
             size={18}
-            tintColorClassName={props.option.isHidden ? "accent-icon-subtle" : "accent-icon"}
+            tintColorClassName={props.isFavorite ? "accent-icon" : "accent-icon-subtle"}
             type="monochrome"
           />
         </Pressable>
-      ) : null}
-      <Pressable
-        accessibilityLabel={
-          props.isFavorite
-            ? gt("Remove from favorites: {provider}, {model}", {
-                provider: props.option.providerLabel,
-                model: props.option.label,
-              })
-            : gt("Add to favorites: {provider}, {model}", {
-                provider: props.option.providerLabel,
-                model: props.option.label,
-              })
-        }
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !props.favoritesLoaded, selected: props.isFavorite }}
-        className="min-h-11 min-w-11 items-center justify-center"
-        disabled={!props.favoritesLoaded}
-        onPress={props.onToggleFavorite}
-      >
-        <SymbolView
-          name={props.isFavorite ? "star.fill" : "star"}
-          size={18}
-          tintColorClassName={props.isFavorite ? "accent-icon" : "accent-icon-subtle"}
-          type="monochrome"
-        />
-      </Pressable>
+      </View>
+      {props.footer}
     </View>
   );
 }

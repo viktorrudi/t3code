@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { requireOptionalNativeModule } from "expo";
 import { useState, useSyncExternalStore } from "react";
 import { Linking } from "react-native";
@@ -9,6 +11,8 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
+import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
   setPersonalLiveActivity,
   connectPersonalPush,
@@ -24,6 +28,7 @@ export function PersonalPushSettings() {
   const gt = useGT();
   const [watchError, setWatchError] = useState<string | null>(null);
   const state = useSyncExternalStore(subscribePersonalPush, getPersonalPushState);
+  const machines = useAtomValue(threadListEnvironmentsAtom).machineByEnvironmentId;
   return (
     <SettingsScreen title={gt("Notifications")}>
       <ScreenScrollView
@@ -183,7 +188,11 @@ export function PersonalPushSettings() {
             {state.status.environments.map((environment) => (
               <SettingsRow
                 key={environment.environmentId}
-                icon="desktopcomputer"
+                icon={
+                  ENVIRONMENT_MACHINE_SYMBOLS[
+                    machines.get(environment.environmentId as EnvironmentId) ?? "desktop"
+                  ]
+                }
                 label={environment.name}
                 value={environment.connected ? gt("Connected") : gt("Offline")}
               />

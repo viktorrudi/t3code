@@ -11,6 +11,7 @@ import IconRobot from "@tabler/icons-react-native/IconRobot";
 import { SymbolView as ExpoSymbolView } from "expo-symbols";
 import { withUniwind } from "uniwind";
 import { IconMachineAgents } from "./IconMachineAgents";
+import { IconMachineLinux } from "./IconMachineLinux";
 import type { AppSymbolViewProps } from "./AppSymbol.android";
 
 export type { SFSymbol } from "expo-symbols";
@@ -28,6 +29,7 @@ const CUSTOM_ICONS = {
   "git.issue": IconCircleDot,
   robot: IconRobot,
   "machine.agents": IconMachineAgents,
+  "machine.linux": IconMachineLinux,
 };
 
 function AppSymbolView(props: AppSymbolViewProps) {

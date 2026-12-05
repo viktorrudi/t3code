@@ -6,12 +6,13 @@ import { AppActivityIndicator } from "./AppActivityIndicator";
 import type { HeaderBarButtonMailSearchToolbarItem, SearchBarCommands } from "react-native-screens";
 import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
 import { use, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { createNativeHeaderMenu } from "./nativeHeaderMenu.ios";
 import { ScreenHeaderButton } from "./ScreenHeaderButton";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "../../native/StackHeader";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
-import { useDeviceType } from "../../native/native-layout-metrics";
+import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
+import { HeaderItemsWidthContext } from "../../native/header-items-width";
 import { isDuoDevice } from "../../lib/device-type";
 import { useAdaptiveWorkspaceLayout } from "../../features/layout/AdaptiveWorkspaceLayout";
 import { useSidebarToggle } from "../../features/layout/useSidebarToggle";
@@ -45,20 +46,37 @@ function mailMenuItems(items: ReadonlyArray<AppBarMenuItem>): MailMenu["items"] 
   );
 }
 
-function createMarkedHeaderTitle(props: Pick<AppBarProps, "title" | "subtitle" | "subtitleMark">) {
-  return function MarkedHeaderTitle() {
-    return (
-      <View className="min-w-0 items-center">
-        <AppText numberOfLines={1} className="text-base font-t3-semibold text-foreground">
-          {props.title}
+// UIKit leaves a gap between the title and the bar buttons on each side.
+const TITLE_ITEM_GAPS = 16;
+
+function MarkedHeaderTitle(props: Pick<AppBarProps, "title" | "subtitle" | "subtitleMark">) {
+  const { width: windowWidth } = useWindowDimensions();
+  const columnWidth = useNativeColumnLayoutMetrics()?.width ?? windowWidth;
+  // A custom title sizes itself; without a width it grows past the trailing buttons.
+  const width = Math.max(0, columnWidth - (use(HeaderItemsWidthContext) ?? 160) - TITLE_ITEM_GAPS);
+  return (
+    <View style={{ width }}>
+      <AppText numberOfLines={1} className="text-base font-t3-semibold text-foreground">
+        {props.title}
+      </AppText>
+      <View className="flex-row items-center gap-1">
+        {props.subtitleMark}
+        <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
+          {props.subtitle}
         </AppText>
-        <View className="flex-row items-center gap-1">
-          <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
-            {props.subtitle}
-          </AppText>
-          {props.subtitleMark}
-        </View>
       </View>
+    </View>
+  );
+}
+
+function createMarkedHeaderTitle(props: Pick<AppBarProps, "title" | "subtitle" | "subtitleMark">) {
+  return function renderMarkedHeaderTitle() {
+    return (
+      <MarkedHeaderTitle
+        title={props.title}
+        subtitle={props.subtitle}
+        subtitleMark={props.subtitleMark}
+      />
     );
   };
 }

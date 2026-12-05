@@ -795,57 +795,67 @@ function ThreadSettingsModelListRow(props: {
       : null;
 
   return (
-    <View>
-      <ModelRow
-        isFirst={props.isFirst}
-        isLast={props.isLast}
-        onPress={onPress}
-        isFavorite={session.favoriteKeys.has(props.option.key)}
-        favoritesLoaded={session.favoritesLoaded}
-        onToggleFavorite={() => session.toggleFavorite(props.option)}
-        onToggleHidden={
-          session.manageHidden && props.option.canHide
-            ? () => session.toggleHidden(props.option)
-            : undefined
-        }
-        hiddenUpdatePending={session.pendingHiddenKeys.has(props.option.key)}
-        option={props.option}
-        selected={session.isDisplayed(props.option)}
-      />
-      {inlineReasoning && session.promptTraits.ultrathinkInBodyText ? (
-        <Text className="px-5 pb-2 text-xs text-foreground-muted">
-          {gt('Your prompt contains "ultrathink" in the text. Remove it to change this option.')}
-        </Text>
-      ) : null}
-      {inlineReasoning ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerClassName="gap-1 px-5 pb-2"
-        >
-          {selectableChoices(descriptor).map((choice) => (
-            <Pressable
-              key={choice.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected: choice.id === current }}
-              disabled={session.promptTraits.ultrathinkInBodyText}
-              className={cn("rounded-lg px-2 py-1", choice.id === current && "bg-primary/15")}
-              onPress={() => session.applyOptionChange(descriptor.id, choice.id)}
-            >
-              <Text
-                className={
-                  choice.id === current
-                    ? "text-xs font-t3-medium text-primary"
-                    : "text-xs text-foreground-muted"
-                }
-              >
-                {choice.label}
+    <ModelRow
+      isFirst={props.isFirst}
+      isLast={props.isLast}
+      onPress={onPress}
+      isFavorite={session.favoriteKeys.has(props.option.key)}
+      favoritesLoaded={session.favoritesLoaded}
+      onToggleFavorite={() => session.toggleFavorite(props.option)}
+      onToggleHidden={
+        session.manageHidden && props.option.canHide
+          ? () => session.toggleHidden(props.option)
+          : undefined
+      }
+      hiddenUpdatePending={session.pendingHiddenKeys.has(props.option.key)}
+      option={props.option}
+      selected={session.isDisplayed(props.option)}
+      footer={
+        inlineReasoning ? (
+          <View className="mb-3 gap-2">
+            {session.promptTraits.ultrathinkInBodyText ? (
+              <Text className="text-xs text-foreground-muted">
+                {gt(
+                  'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
+                )}
               </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : null}
-    </View>
+            ) : null}
+            <View className="flex-row rounded-lg bg-subtle p-0.5">
+              {selectableChoices(descriptor).map((choice) => (
+                <Pressable
+                  key={choice.id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={choice.label}
+                  accessibilityState={{
+                    checked: choice.id === current,
+                    disabled: session.promptTraits.ultrathinkInBodyText,
+                  }}
+                  disabled={session.promptTraits.ultrathinkInBodyText}
+                  className={cn(
+                    "min-h-8 flex-1 items-center justify-center rounded-md px-1",
+                    choice.id === current && "bg-primary/15",
+                  )}
+                  onPress={() => session.applyOptionChange(descriptor.id, choice.id)}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    className={
+                      choice.id === current
+                        ? "text-xs font-t3-medium text-primary"
+                        : "text-xs text-foreground-muted"
+                    }
+                  >
+                    {choice.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : undefined
+      }
+    />
   );
 }
 

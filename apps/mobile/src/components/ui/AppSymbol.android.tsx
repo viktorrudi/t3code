@@ -142,6 +142,7 @@ import IconWifiOff from "@tabler/icons-react-native/IconWifiOff";
 import IconWorld from "@tabler/icons-react-native/IconWorld";
 import IconX from "@tabler/icons-react-native/IconX";
 import { IconMachineAgents } from "./IconMachineAgents";
+import { IconMachineLinux } from "./IconMachineLinux";
 import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
@@ -289,6 +290,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "ellipsis.bubble": IconMessageDots,
   robot: IconRobot,
   "machine.agents": IconMachineAgents,
+  "machine.linux": IconMachineLinux,
   "text.word.spacing": IconLetterSpacing,
   "textformat.size": IconTypography,
   "textformat.size.larger": IconTextIncrease,
@@ -310,7 +312,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
     | "git.issue"
     | "file.diff"
     | "robot"
-    | "machine.agents",
+    | "machine.agents"
+    | "machine.linux",
     Icon
   >
 >;
@@ -323,7 +326,8 @@ const SF_ICON_LOOKUP: Partial<
     | "git.issue"
     | "file.diff"
     | "robot"
-    | "machine.agents",
+    | "machine.agents"
+    | "machine.linux",
     Icon
   >
 > = ANDROID_ICON_BY_SF_SYMBOL;

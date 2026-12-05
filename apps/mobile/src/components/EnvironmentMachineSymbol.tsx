@@ -6,7 +6,7 @@ import { SymbolView, type AppSymbolName } from "./ui/AppSymbol";
 export const ENVIRONMENT_MACHINE_SYMBOLS = {
   server: "server.rack",
   cloud: "cloud",
-  linux: "terminal",
+  linux: "machine.linux",
   desktop: "desktopcomputer",
   laptop: "laptopcomputer",
   "mac-mini": "macmini",
@@ -14,9 +14,10 @@ export const ENVIRONMENT_MACHINE_SYMBOLS = {
   agents: "machine.agents",
 } as const satisfies Record<EnvironmentMachineKind, AppSymbolName>;
 
-/** Native iOS menus draw only SF Symbols, so the custom-drawn kind borrows the closest one. */
+/** Native iOS menus draw only SF Symbols, so the custom-drawn kinds borrow the closest one. */
 export const ENVIRONMENT_MACHINE_MENU_SYMBOLS = {
   ...ENVIRONMENT_MACHINE_SYMBOLS,
+  linux: "terminal",
   agents: "brain",
 } as const satisfies Record<EnvironmentMachineKind, AppSymbolName>;
 

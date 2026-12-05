@@ -5,9 +5,11 @@ import {
   disconnectPersonalPush,
   forgetPersonalPush,
   getPersonalPushState,
+  installPersonalPushRegistration,
   setPersonalLiveActivity,
   refreshPersonalPush,
 } from "./registration";
+import * as Notifications from "expo-notifications";
 
 vi.mock("./liveActivity", () => ({
   personalLiveActivityEnabled: vi.fn(() => false),
@@ -28,9 +30,13 @@ vi.mock("expo-secure-store", () => ({
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: async () => ({ granted: true }),
   requestPermissionsAsync: async () => ({ granted: true }),
-  getDevicePushTokenAsync: async () => ({ type: "ios", data: "a".repeat(64) }),
+  getDevicePushTokenAsync: vi.fn(async () => ({ type: "ios", data: "a".repeat(64) })),
+  addPushTokenListener: vi.fn(() => ({ remove() {} })),
 }));
-vi.mock("react-native", () => ({ Platform: { OS: "ios" }, AppState: {} }));
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  AppState: { addEventListener: () => ({ remove() {} }) },
+}));
 
 it("can forget an unreachable hub and pair a replacement without reinstalling", async () => {
   let saved: string | null = null;
@@ -114,4 +120,42 @@ it("registers the activity update token separately from the alert token and unre
   );
   await refreshPersonalPush();
   expect(getPersonalPushState()).toMatchObject({ error: null, liveActivityError: "connection" });
+});
+
+it("registers once more, not forever, when iOS reports the same token on every request", async () => {
+  vi.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      origin: "https://hub.tail123.ts.net",
+      deviceId: "00000000-0000-0000-0000-000000000001",
+      credential: "a".repeat(43),
+      preview: true,
+    }),
+  );
+  let onToken: ((token: Notifications.DevicePushToken) => void) | undefined;
+  vi.mocked(Notifications.addPushTokenListener).mockImplementation((listener) => {
+    onToken = listener;
+    return { remove() {} };
+  });
+  // iOS answers every token request through the listener as well.
+  vi.mocked(Notifications.getDevicePushTokenAsync).mockImplementation(async () => {
+    const token = { type: "ios" as const, data: "d".repeat(64) };
+    onToken?.(token);
+    return token;
+  });
+  using request = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ environments: [], deliveryError: null }), { status: 200 }),
+    );
+  const uninstall = installPersonalPushRegistration();
+  await refreshPersonalPush();
+  await refreshPersonalPush();
+  const registrations = () =>
+    request.mock.calls.filter(([url]) => String(url).endsWith("/register")).length;
+  const settled = registrations();
+  await refreshPersonalPush();
+  uninstall();
+  expect(registrations() - settled).toBe(1);
+  expect(getPersonalPushState().busy).toBe(false);
 });

@@ -36,6 +36,8 @@ let state: State = {
 const listeners = new Set<() => void>();
 let serial = Promise.resolve();
 let activitySerial = Promise.resolve();
+// iOS reports the token to listeners on every request, including the app's own.
+let knownDeviceToken: string | null = null;
 export const getPersonalPushState = () => state;
 export function subscribePersonalPush(listener: () => void) {
   listeners.add(listener);
@@ -114,6 +116,7 @@ async function register(credential: HubCredential) {
   }
   const token = await Notifications.getDevicePushTokenAsync();
   if (token.type !== "ios" || typeof token.data !== "string") throw new Error("registration");
+  knownDeviceToken = token.data;
   const status = await request(credential, "POST", {
     deviceId: credential.deviceId,
     token: token.data,
@@ -227,7 +230,9 @@ export function installPersonalPushRegistration() {
   const active = AppState.addEventListener("change", (value) => {
     if (value === "active") void refreshPersonalPush();
   });
-  const token = Notifications.addPushTokenListener(() => {
+  const token = Notifications.addPushTokenListener(({ data }) => {
+    if (data === knownDeviceToken) return;
+    knownDeviceToken = typeof data === "string" ? data : null;
     void refreshPersonalPush();
   });
   return () => {
