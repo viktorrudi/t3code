@@ -36,6 +36,7 @@ async function updateTimeline(
       ...entry,
       props: {
         ...entry.props,
+        personalFork: Constants.expoConfig?.extra?.iosFork === true,
         urlScheme:
           typeof Constants.expoConfig?.scheme === "string" ? Constants.expoConfig.scheme : "t3code",
       },

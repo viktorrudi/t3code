@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { ReactNode } from "react";
@@ -85,7 +86,10 @@ export function ThreadHeader(props: {
     <AppBar
       title={props.title}
       subtitleMark={props.environmentMark}
-      subtitle={[props.statusSubtitle, jira.summary ?? props.subtitle, props.origin]
+      subtitle={(Constants.expoConfig?.extra?.iosFork === true
+        ? [props.statusSubtitle, jira.summary ?? props.subtitle, props.origin]
+        : [props.statusSubtitle, jira.menu?.status, props.subtitle, props.origin]
+      )
         .filter(Boolean)
         .join(" · ")}
       onBackToList={goBack}

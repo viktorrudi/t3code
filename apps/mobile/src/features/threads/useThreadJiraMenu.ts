@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import {
@@ -169,6 +170,17 @@ export function useThreadJiraMenu(
   const first = tickets[0];
   return {
     menu: {
+      ...(Constants.expoConfig?.extra?.iosFork !== true && first
+        ? {
+            status: [
+              first.key,
+              first.deploy?.assign?.current ?? first.deploy?.target?.release,
+              first.deploy?.label,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          }
+        : {}),
       title: gt("Jira tickets"),
       icon: "tag",
       items: linkItem ? [...items, linkItem] : items,

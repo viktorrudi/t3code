@@ -47,7 +47,13 @@ export function AgentActivityWidget(
       case "waiting_for_approval":
         return isLightScheme ? "#d97706" : "#fcd34d";
       case "waiting_for_input":
-        return isLightScheme ? "#d97706" : "#fcd34d";
+        return props.personalFork
+          ? isLightScheme
+            ? "#d97706"
+            : "#fcd34d"
+          : isLightScheme
+            ? "#4f46e5"
+            : "#a5b4fc";
       case "failed":
         return isLightScheme ? "#dc2626" : "#fca5a5";
       case "completed":

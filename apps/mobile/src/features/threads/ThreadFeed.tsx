@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -1553,7 +1554,12 @@ function useMarkdownStyles(): MarkdownStyleSets {
   const markdownBlockquoteBorder = theme["--color-md-blockquote-border"];
   const markdownCodeBg = theme["--color-md-code-bg"];
   const markdownCodeText = theme["--color-md-code-text"];
-  const markdownInlineCodeText = theme["--color-md-code-text"];
+  const markdownInlineCodeText =
+    theme[
+      Constants.expoConfig?.extra?.iosFork === true
+        ? "--color-md-code-text"
+        : "--color-foreground-secondary"
+    ];
   const markdownHrColor = theme["--color-md-hr"];
   // Native chip drawing parses opaque hex only, and this role is translucent.
   const contextChipBorderColor = flattenThemeColor(
@@ -2706,7 +2712,10 @@ function renderFeedEntry(
             className="mt-1 flex-row items-center gap-1"
             // Lines the icon, not its touch target, up with the reply text.
             style={{
-              marginLeft: (props.replyActionSize.icon - props.replyActionSize.button) / 2,
+              marginLeft:
+                Constants.expoConfig?.extra?.iosFork === true
+                  ? (props.replyActionSize.icon - props.replyActionSize.button) / 2
+                  : undefined,
             }}
           >
             <CopyTextButton

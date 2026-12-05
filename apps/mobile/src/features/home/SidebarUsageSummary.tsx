@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import {
@@ -56,7 +57,11 @@ export function SidebarUsageSummary() {
         <SymbolView
           name={expanded ? "chevron.up" : "chevron.down"}
           size={12}
-          tintColorClassName="accent-foreground-muted"
+          tintColorClassName={
+            Constants.expoConfig?.extra?.iosFork === true
+              ? "accent-foreground-muted"
+              : "text-foreground-muted"
+          }
         />
       </Pressable>
       <View className="flex-row">

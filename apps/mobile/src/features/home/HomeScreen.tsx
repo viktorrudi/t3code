@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { useSensoneoFilter } from "./home-list-options";
 import { sensoneoScopeRefs } from "./sensoneoScope";
 import { EnvironmentOverview } from "./EnvironmentOverview";
@@ -727,7 +728,14 @@ export function HomeScreen(props: HomeScreenProps) {
     <>
       {listHeader}
       {threadGroups.notice ? (
-        <Text accessibilityRole="text" className="px-5 py-1 text-xs text-foreground-muted">
+        <Text
+          accessibilityRole="text"
+          className={
+            Constants.expoConfig?.extra?.iosFork === true
+              ? "px-5 py-1 text-xs text-foreground-muted"
+              : "px-3 py-1 text-xs text-foreground-muted"
+          }
+        >
           {threadGroups.notice}
         </Text>
       ) : null}

@@ -1,7 +1,9 @@
+import Constants from "expo-constants";
 import type { ThreadGroupStatus } from "@t3tools/client-runtime/state/thread-group-status";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { threadNeedsQueuedSettlement } from "@t3tools/client-runtime/state/thread-settled";
 import { mergeThreadJiraTickets } from "@t3tools/client-runtime/thread-jira-tickets";
+import { PersonalThreadTicketChips } from "./PersonalThreadTicketChips";
 import { ThreadTicketChips } from "./ThreadTicketChips";
 import * as Schema from "effect/Schema";
 import {
@@ -1565,13 +1567,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ? primaryAction.swipeHint
       : primaryAction.swipeSnoozeHint;
 
+  const personalFork = Constants.expoConfig?.extra?.iosFork === true;
   const titleTextInset = props.project ? projectIconSize + 8 : 0;
   const errorText =
     rawStatus === "failed" || rawStatus === "limited" ? thread.runtime?.lastError : null;
   const tickets = mergeThreadJiraTickets(props.jiraTickets ?? [], thread.issues);
   const ticketChips =
-    tickets.length > 0 ? (
-      <ThreadTicketChips
+    personalFork && tickets.length > 0 ? (
+      <PersonalThreadTicketChips
         thread={thread}
         tickets={tickets}
         selectedClassName={selected ? selectedThreadRowColors.foregroundClassName : undefined}
@@ -1596,7 +1599,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         <Text
           className={cn(
             "flex-1 text-base",
-            isUnread ? "font-t3-bold" : statusLabel && !recede && "font-t3-medium",
+            personalFork
+              ? isUnread
+                ? "font-t3-bold"
+                : statusLabel && !recede && "font-t3-medium"
+              : !recede && "font-t3-medium",
             selected
               ? selectedThreadRowColors.foregroundClassName
               : rowAppearance.foregroundClassName,
@@ -1684,7 +1691,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 {gt("Woke", { $context: "thread came back from snooze" })}
               </Text>
             </Pressable>
-          ) : statusLabel && !isUnread ? (
+          ) : statusLabel && (!personalFork || !isUnread) ? (
             <View className="flex-row items-center gap-1">
               <SymbolView
                 name={statusLabel.icon}
@@ -1721,7 +1728,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             </View>
           ) : (
             <>
-              {isUnread ? (
+              {personalFork && isUnread ? (
                 <View
                   className={cn(
                     "size-2 rounded-full",
@@ -1743,6 +1750,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           )}
         </View>
       </View>
+      {!personalFork ? (
+        <ThreadTicketChips thread={thread} annotations={props.jiraTickets} inset={titleTextInset} />
+      ) : null}
       {errorText && ticketChips ? (
         <View
           className="mt-1 flex-row flex-wrap items-center gap-x-3 gap-y-1"
@@ -2029,6 +2039,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                   ? rowAppearance.mutedForegroundClassName
                   : rowAppearance.tertiaryForegroundClassName,
             )}
+            style={personalFork ? undefined : { fontFamily: MONO_FONT }}
           >
             {snoozedRow && thread.snoozeCondition != null
               ? eventSnoozeLabel(thread.snoozeCondition)

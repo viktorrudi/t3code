@@ -64,6 +64,7 @@ export interface AgentActivityText {
 }
 
 export interface AgentActivityProps {
+  readonly personalFork?: boolean;
   readonly urlScheme?: string;
   readonly personalSummary?: string;
   readonly text?: AgentActivityText;
@@ -102,7 +103,13 @@ function AgentActivity(
       case "waiting_for_approval":
         return isLightScheme ? "#d97706" : "#fcd34d";
       case "waiting_for_input":
-        return isLightScheme ? "#d97706" : "#fcd34d";
+        return props.personalFork
+          ? isLightScheme
+            ? "#d97706"
+            : "#fcd34d"
+          : isLightScheme
+            ? "#4f46e5"
+            : "#a5b4fc";
       case "failed":
         return isLightScheme ? "#dc2626" : "#fca5a5";
       case "completed":
@@ -135,6 +142,7 @@ function AgentActivity(
   const row1 = ordered[1];
   const row2 = ordered[2];
   const row3 = ordered[3];
+  const row4 = props.personalFork ? undefined : ordered[4];
 
   const attentionRows = activities.filter(
     (row) => row.phase === "waiting_for_approval" || row.phase === "waiting_for_input",
@@ -311,6 +319,7 @@ function AgentActivity(
         {row1 ? renderCompactRow(row1) : null}
         {row2 ? renderCompactRow(row2) : null}
         {row3 ? renderCompactRow(row3) : null}
+        {row4 ? renderCompactRow(row4) : null}
       </VStack>
     ),
     bannerSmall: (
