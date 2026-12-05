@@ -23,6 +23,7 @@ it("aggregates environments, prioritizes needs input, bounds rows and keeps only
   });
   const running = makeRawThreadShell({
     id: done.id,
+    title: "a".repeat(59) + "👩🏽‍💻after",
     status: "running",
     latestRunId: RunId.make("working"),
   });
@@ -34,6 +35,7 @@ it("aggregates environments, prioritizes needs input, bounds rows and keeps only
     "Working",
     "Done",
   ]);
+  expect(aggregateActivity(environments).activities[0]?.threadTitle).toBe("a".repeat(59) + "👩🏽‍💻");
   expect(aggregateActivity(environments).personalSummary).toBe("1 agent running, 0 need you");
   expect(activityDelivery(undefined, aggregateActivity(environments), 10_000)?.event).toBe(
     "update",
@@ -158,6 +160,7 @@ it("bounds Unicode payloads and distinguishes permanent tokens from configuratio
   ).toBeLessThanOrEqual(4096);
   expect(invalidActivityToken({ status: 400, reason: "DeviceTokenNotForTopic" })).toBe(true);
   expect(invalidActivityToken({ status: 410 })).toBe(true);
+  expect(invalidActivityToken({ status: 200 })).toBe(false);
   expect(invalidActivityToken({ status: 403 })).toBe(false);
   const first = activityBackoff(undefined, { status: 403 }, 0)!;
   expect(first.until).toBe(30_000);
