@@ -17,6 +17,7 @@ export const HubCredential = Schema.Struct({
 });
 export type HubCredential = typeof HubCredential.Type;
 export const HubStatus = Schema.Struct({
+  activityBusy: Schema.optional(Schema.Boolean),
   environments: Schema.Array(
     Schema.Struct({
       environmentId: Schema.String,

@@ -22,7 +22,9 @@ export async function savePersonalLiveActivityEnabled(enabled: boolean) {
     saveMobilePreferences.run(appAtomRegistry, { personalLiveActivityEnabled: enabled }),
   );
 }
-export async function syncPersonalLiveActivity(register: (token: string | null) => Promise<void>) {
+export async function syncPersonalLiveActivity(
+  register: (token: string | null) => Promise<boolean | void>,
+) {
   await Effect.runPromise(
     AtomRegistry.getResult(appAtomRegistry, mobilePreferencesAtom, { suspendOnWaiting: true }),
   );
@@ -36,22 +38,28 @@ export async function syncPersonalLiveActivity(register: (token: string | null) 
   }
   if (AppState.currentState !== "active") return;
   const activities = getAgentLiveActivities();
+  if (activities.length === 0 && !(await register(null))) return;
   for (const extra of activities.slice(1)) await extra.end("immediate");
-  const activity =
-    activities[0] ??
-    startAgentLiveActivity({
-      urlScheme:
-        typeof Constants.expoConfig?.scheme === "string"
-          ? Constants.expoConfig.scheme
-          : "t3code-personal",
-      title: "",
-      subtitle: "",
-      activeCount: 0,
-      personalSummary: "0 agents running, 0 need you",
-      updatedAt: new Date().toISOString(),
-      activities: [],
-    });
-  if (!activity) throw new Error("registration");
+  let activity = activities[0];
+  try {
+    activity ??=
+      startAgentLiveActivity({
+        personalFork: true,
+        urlScheme:
+          typeof Constants.expoConfig?.scheme === "string"
+            ? Constants.expoConfig.scheme
+            : "t3code-personal",
+        title: "",
+        subtitle: "",
+        activeCount: 0,
+        personalSummary: "0 agents running, 0 need you",
+        updatedAt: new Date().toISOString(),
+        activities: [],
+      }) ?? undefined;
+  } catch {
+    throw new Error("liveActivityUnavailable");
+  }
+  if (!activity) throw new Error("liveActivityUnavailable");
   if (observedId !== activity.getId()) {
     subscription?.remove();
     observedId = activity.getId();

@@ -17,6 +17,7 @@ export const personalPushAvailable =
 const storageKey = "personal-notification-hub";
 type State = {
   readonly liveActivity: boolean;
+  readonly liveActivityError: "unavailable" | "connection" | null;
   readonly configured: boolean;
   readonly busy: boolean;
   readonly preview: boolean;
@@ -25,6 +26,7 @@ type State = {
 };
 let state: State = {
   liveActivity: false,
+  liveActivityError: null,
   configured: false,
   busy: false,
   preview: true,
@@ -121,18 +123,32 @@ async function register(credential: HubCredential) {
   await syncActivityRegistration();
 }
 async function syncActivityRegistration() {
-  await syncPersonalLiveActivity((token) => {
-    const next = activitySerial.then(async () => {
-      if (token && !personalLiveActivityEnabled()) return;
-      const current = await readCredential();
-      if (current && (token || state.liveActivity))
-        await request(current, "POST", { token }, "/activity");
+  try {
+    await syncPersonalLiveActivity((token) => {
+      const next = activitySerial.then(async () => {
+        if (token && !personalLiveActivityEnabled()) return;
+        const current = await readCredential();
+        if (current) {
+          const status = await request(current, "POST", { token }, "/activity");
+          return status?.activityBusy === true;
+        }
+        return false;
+      });
+      activitySerial = next.then(
+        () => {},
+        () => {},
+      );
+      return next;
     });
-    activitySerial = next.catch(() => {
-      update({ error: "connection" });
+    update({ liveActivityError: null });
+  } catch (error) {
+    update({
+      liveActivityError:
+        error instanceof Error && error.message === "liveActivityUnavailable"
+          ? "unavailable"
+          : "connection",
     });
-    return next;
-  });
+  }
   update({ liveActivity: personalLiveActivityEnabled() });
 }
 export function setPersonalLiveActivity(enabled: boolean) {

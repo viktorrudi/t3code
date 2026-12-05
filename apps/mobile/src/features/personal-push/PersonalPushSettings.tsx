@@ -47,6 +47,13 @@ export function PersonalPushSettings() {
                   void setPersonalLiveActivity(enabled);
                 }}
               />
+              {state.liveActivityError ? (
+                <AppText className="text-base text-foreground-muted">
+                  {state.liveActivityError === "unavailable"
+                    ? gt("Live Activities are turned off in iOS Settings or unavailable.")
+                    : gt("Live Activity could not connect to the notification hub.")}
+                </AppText>
+              ) : null}
               <SettingsRow
                 icon="arrow.clockwise"
                 label={gt("Refresh connection")}

@@ -36,7 +36,7 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
     AsyncResult.success({ personalLiveActivityEnabled: false }),
   );
   vi.mocked(getAgentLiveActivities).mockReturnValue([]);
-  const register = vi.fn(async (_token: string | null) => {});
+  const register = vi.fn(async (_token: string | null) => true);
   await syncPersonalLiveActivity(register);
   expect(startAgentLiveActivity).not.toHaveBeenCalled();
   appAtomRegistry.set(
@@ -48,6 +48,11 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
   AppState.currentState = "background";
   await syncPersonalLiveActivity(register);
   expect(startAgentLiveActivity).not.toHaveBeenCalled();
+  AppState.currentState = "active";
+  register.mockResolvedValue(false);
+  await syncPersonalLiveActivity(register);
+  expect(startAgentLiveActivity).not.toHaveBeenCalled();
+  register.mockResolvedValue(true);
   const remove = vi.fn();
   const activity = {
     getId: () => "activity",
@@ -68,6 +73,8 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
   expect(register).toHaveBeenLastCalledWith("rotated");
   await syncPersonalLiveActivity(register);
   expect(startAgentLiveActivity).toHaveBeenCalledTimes(2);
+  vi.mocked(startAgentLiveActivity).mockReturnValueOnce(null as never);
+  await expect(syncPersonalLiveActivity(register)).rejects.toThrow("liveActivityUnavailable");
   vi.mocked(getAgentLiveActivities).mockReturnValue([activity as never]);
   appAtomRegistry.set(
     mobilePreferencesAtom as Atom.Writable<
