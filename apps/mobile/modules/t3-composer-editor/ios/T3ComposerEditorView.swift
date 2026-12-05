@@ -90,6 +90,7 @@ private final class ComposerTextView: UITextView {
   var onPasteText: ((String, NSRange) -> Void)?
   var clipboardFragment = ""
   var onSubmit: ((Bool) -> Void)?
+  var captureReturn = false
   var isReadOnly = false
   var textPasteThresholdBytes = 0
   var maxInputChars = Int.max
@@ -897,6 +898,10 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     replacementText text: String
   ) -> Bool {
     restoreBaseTypingAttributes()
+    if captureReturn && text == "\n" && !isReadOnly && textView.markedTextRange == nil {
+      onComposerSubmit(["alternate": false])
+      return false
+    }
     return !isReadOnly
   }
 

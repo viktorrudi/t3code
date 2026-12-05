@@ -96,6 +96,7 @@ interface NativeComposerEditorProps extends ViewProps {
   readonly contentInsetVertical: number;
   readonly editable: boolean;
   readonly readOnly: boolean;
+  readonly captureReturn?: boolean;
   readonly enterBehavior: string;
   readonly submitTitle: string;
   readonly alternateSubmitTitle: string;
@@ -369,6 +370,7 @@ export function ComposerEditor({
       contentInsetVertical={contentInsetVertical}
       editable={props.editable ?? true}
       readOnly={props.readOnly ?? false}
+      captureReturn={props.captureReturn}
       enterBehavior={props.enterBehavior ?? DEFAULT_COMPOSER_ENTER_BEHAVIOR}
       submitTitle={props.submitTitle ?? gt("Send Message")}
       alternateSubmitTitle={props.alternateSubmitTitle ?? props.submitTitle ?? gt("Send Message")}

@@ -94,6 +94,8 @@ interface ComposerCommandPopoverProps {
   readonly triggerKind: ComposerTriggerKind | null;
   readonly isLoading: boolean;
   readonly error?: string | null;
+  readonly highlightDefault?: boolean;
+  readonly searchKey?: string;
   readonly onSelect: (item: ComposerCommandItem) => void;
 }
 
@@ -194,6 +196,7 @@ const CommandRow = memo(function CommandRow(props: {
   readonly onPress: () => void;
   readonly isLast: boolean;
   readonly isSlashSkill: boolean;
+  readonly isDefault: boolean;
 }) {
   const iconName = itemIcon(props.item);
   const twoLines = props.item.type === "skill" && Constants.expoConfig?.extra?.iosFork === true;
@@ -202,7 +205,7 @@ const CommandRow = memo(function CommandRow(props: {
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      className="flex-row items-center gap-2.5 border-border px-3.5 py-2.5 active:opacity-60"
+      className={cn("flex-row items-center gap-2.5 border-border px-3.5 py-2.5 active:opacity-60", props.isDefault && "bg-primary/15")}
       style={{ borderBottomWidth: props.isLast ? 0 : StyleSheet.hairlineWidth }}
     >
       {props.item.type === "path" ? (
@@ -282,6 +285,7 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
       ) : null}
       {props.items.length > 0 ? (
         <ScrollView
+          key={props.searchKey}
           className={Constants.expoConfig?.extra?.iosFork === true ? "shrink" : "max-h-[180px]"}
           keyboardShouldPersistTaps="always"
           showsVerticalScrollIndicator={false}
@@ -291,6 +295,7 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
               key={item.id}
               item={item}
               onPress={() => props.onSelect(item)}
+              isDefault={props.highlightDefault === true && index === 0}
               isLast={index === props.items.length - 1}
               isSlashSkill={props.triggerKind === "slash-command" && item.type === "skill"}
             />

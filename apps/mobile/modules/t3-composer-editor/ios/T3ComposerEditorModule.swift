@@ -100,6 +100,10 @@ public class T3ComposerEditorModule: Module {
       Prop("alternateSubmitTitle") { (view: T3ComposerEditorView, title: String) in
         view.setAlternateSubmitTitle(title)
       }
+      Prop("captureReturn") { (view: T3ComposerEditorView, capture: Bool) in
+        view.captureReturn = capture
+      }
+
       Prop("enterBehavior") { (view: T3ComposerEditorView, behavior: String) in
         view.setEnterBehavior(behavior)
       }

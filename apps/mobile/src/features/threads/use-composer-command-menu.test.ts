@@ -1,3 +1,4 @@
+import { rankSlashSkillItems } from "./composerSlashSkillSearch";
 import { detectMobileComposerTrigger, mobileEnvironmentItems } from "./mobileEnvironmentMentions";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -269,4 +270,37 @@ describe("mention searches", () => {
       );
     },
   );
+});
+
+it("inserts the first ranked skill for both personal skill triggers", () => {
+  const ranked = rankSlashSkillItems(
+    [
+      {
+        id: "skill:guide",
+        type: "skill" as const,
+        label: "Guide",
+        description: "Workstation notes",
+        skill: { name: "guide", path: "/skills/guide", enabled: true },
+      },
+      {
+        id: "skill:workstation",
+        type: "skill" as const,
+        label: "Workstation",
+        description: "Machine setup",
+        skill: { name: "workstation", path: "/skills/workstation", enabled: true },
+      },
+    ],
+    "wo",
+  );
+  const item = ranked[0];
+  if (!item) throw new Error("Expected a default skill");
+  for (const draftMessage of ["/wo", "$wo"]) {
+    expect(
+      resolveComposerCommandSelection({
+        draftMessage,
+        trigger: { rangeStart: 0, rangeEnd: 3 },
+        item,
+      }),
+    ).toEqual({ text: "$workstation ", cursor: 13 });
+  }
 });

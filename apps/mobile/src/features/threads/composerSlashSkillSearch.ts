@@ -14,3 +14,14 @@ export function matchesSlashSkillQuery(skill: ServerProviderSkill, query: string
     value?.toLowerCase().includes(skillQuery),
   );
 }
+
+export function rankSlashSkillItems<
+  T extends { readonly label: string; readonly type: string; readonly skill?: ServerProviderSkill },
+>(items: readonly T[], query: string): T[] {
+  const q = query.toLowerCase().replace(/^skill:/, "");
+  const score = (item: T) => {
+    const name = (item.skill?.name ?? item.label.replace(/^\//, "")).toLowerCase();
+    return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
+  };
+  return [...items].sort((a, b) => score(a) - score(b));
+}

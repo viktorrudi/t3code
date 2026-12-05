@@ -763,6 +763,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
           <ComposerPopoverAnchor>
             <ComposerCommandPopover
+              highlightDefault={Constants.expoConfig?.extra?.iosFork === true}
+              searchKey={
+                Constants.expoConfig?.extra?.iosFork === true
+                  ? composerMenu.trigger.query
+                  : undefined
+              }
               items={composerMenu.items}
               triggerKind={composerMenu.trigger.kind}
               isLoading={composerMenu.isLoading}
@@ -982,13 +988,27 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   placeholder={props.placeholder}
                   onFocus={handleFocus}
                   onBlur={handleBlur}
-                  onSubmit={(alternate) =>
+                  captureReturn={
+                    Constants.expoConfig?.extra?.iosFork === true &&
+                    composerMenu.trigger !== null &&
+                    composerMenu.items.length > 0
+                  }
+                  onSubmit={(alternate) => {
+                    const defaultItem = composerMenu.items[0];
+                    if (
+                      Constants.expoConfig?.extra?.iosFork === true &&
+                      composerMenu.trigger &&
+                      defaultItem
+                    ) {
+                      composerMenu.onSelect(defaultItem);
+                      return;
+                    }
                     void handleSend(
                       alternate && sendPresentation.alternate !== null
                         ? sendPresentation.alternate
                         : undefined,
-                    )
-                  }
+                    );
+                  }}
                   submitTitle={sendPresentation.label}
                   alternateSubmitTitle={
                     sendPresentation.alternate === null
