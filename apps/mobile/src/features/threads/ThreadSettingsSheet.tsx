@@ -775,6 +775,7 @@ function ThreadSettingsModelListRow(props: {
   readonly isFirst: boolean;
   readonly isLast: boolean;
 }) {
+  const gt = useGT();
   const session = useThreadSettingsSession();
   const onPress = () => session.pressModel(props.option);
   const descriptor = session.promptTraits.primarySelectDescriptor;
@@ -811,6 +812,11 @@ function ThreadSettingsModelListRow(props: {
         option={props.option}
         selected={session.isDisplayed(props.option)}
       />
+      {inlineReasoning && session.promptTraits.ultrathinkInBodyText ? (
+        <Text className="px-5 pb-2 text-xs text-foreground-muted">
+          {gt('Your prompt contains "ultrathink" in the text. Remove it to change this option.')}
+        </Text>
+      ) : null}
       {inlineReasoning ? (
         <ScrollView
           horizontal
@@ -1033,6 +1039,7 @@ function buildThreadSettingsCatalogItems(
 }
 
 function ThreadSettingsOptionsItem(props: {
+  readonly selectedModelVisible: boolean;
   readonly animationsReady: boolean;
   readonly bottomInset: number;
   readonly onOpenSubmenu: (submenu: ThreadSettingsSubmenuPage) => void;
@@ -1061,6 +1068,7 @@ function ThreadSettingsOptionsItem(props: {
         {session.displayedDescriptors.map((descriptor) => {
           if (
             Constants.expoConfig?.extra?.iosFork === true &&
+            props.selectedModelVisible &&
             descriptor.id === session.promptTraits.primarySelectDescriptor?.id
           )
             return null;
@@ -1231,6 +1239,9 @@ function ThreadSettingsMainContent(props: {
     } else {
       content = (
         <ThreadSettingsOptionsItem
+          selectedModelVisible={catalogItems.some(
+            (item) => item.kind === "model" && session.isDisplayed(item.option),
+          )}
           animationsReady={animationsReady}
           bottomInset={props.bottomInset}
           onOpenSubmenu={props.onOpenSubmenu}
