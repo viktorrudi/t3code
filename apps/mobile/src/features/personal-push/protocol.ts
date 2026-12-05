@@ -6,6 +6,9 @@ export const DeviceRegistration = Schema.Struct({
   token: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64,200}$/i)),
   preview: Schema.Boolean,
 });
+export const ActivityRegistration = Schema.Struct({
+  token: Schema.NullOr(DeviceRegistration.fields.token),
+});
 export const HubCredential = Schema.Struct({
   origin: BoundedText,
   deviceId: DeviceRegistration.fields.deviceId,

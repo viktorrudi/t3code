@@ -10,6 +10,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import {
+  setPersonalLiveActivity,
   connectPersonalPush,
   disconnectPersonalPush,
   forgetPersonalPush,
@@ -37,6 +38,15 @@ export function PersonalPushSettings() {
         <SettingsSection title={gt("Agent activity")}>
           {state.configured ? (
             <>
+              <SettingsSwitchRow
+                icon="bell.badge"
+                label={gt("Live Activity")}
+                value={state.liveActivity}
+                disabled={state.busy}
+                onValueChange={(enabled) => {
+                  void setPersonalLiveActivity(enabled);
+                }}
+              />
               <SettingsRow
                 icon="arrow.clockwise"
                 label={gt("Refresh connection")}

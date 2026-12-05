@@ -47,7 +47,7 @@ export function AgentActivityWidget(
       case "waiting_for_approval":
         return isLightScheme ? "#d97706" : "#fcd34d";
       case "waiting_for_input":
-        return isLightScheme ? "#4f46e5" : "#a5b4fc";
+        return isLightScheme ? "#d97706" : "#fcd34d";
       case "failed":
         return isLightScheme ? "#dc2626" : "#fca5a5";
       case "completed":
@@ -102,7 +102,7 @@ export function AgentActivityWidget(
   const linkRow = rows[0];
   const deepLink =
     linkRow && linkRow.deepLink.startsWith("/") && !linkRow.deepLink.startsWith("//")
-      ? `t3code://${linkRow.deepLink.slice(1)}`
+      ? `${props.urlScheme ?? "t3code"}://${linkRow.deepLink.slice(1)}`
       : null;
 
   const background = accessory ? "clear" : isLightScheme ? "#ffffff" : "#1c1c1e";
