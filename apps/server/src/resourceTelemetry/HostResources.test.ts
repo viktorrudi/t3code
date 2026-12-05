@@ -76,6 +76,23 @@ const linuxHost = (files: Record<string, ReadonlyArray<string>>) => {
         ),
         SqlitePersistence.layerMemory,
         FileSystem.layerNoop({
+          readDirectory: (directory) => {
+            const names = new Set(
+              Object.keys(files)
+                .filter((path) => path.startsWith(`${directory}/`))
+                .map((path) => path.slice(directory.length + 1).split("/")[0]!),
+            );
+            return names.size === 0
+              ? Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "NotFound",
+                    module: "FileSystem",
+                    method: "readDirectory",
+                    pathOrDescriptor: directory,
+                  }),
+                )
+              : Effect.succeed([...names]);
+          },
           readFileString: (path) => {
             const values = files[path];
             if (!values) {
@@ -238,6 +255,7 @@ describe("HostResources.layer", () => {
       assert.deepEqual(snapshot.disk, { availableBytes: 4096 * 500, scope: "t3-data-filesystem" });
       assert.closeTo(snapshot.cpuUtilization ?? Number.NaN, 0.25, 1e-9);
       assert.strictEqual(snapshot.availableMemoryBytes, 2 * GiB);
+      assert.isNull(snapshot.battery);
       host.busy = 0.75;
       yield* TestClock.adjust("1 second");
       const fresh = yield* read;
@@ -250,6 +268,29 @@ describe("HostResources.layer", () => {
       assert.isNull(unavailableDisk.disk);
       assert.strictEqual(unavailableDisk.workingAgentCount, 0);
     }).pipe(Effect.provide(linuxHost(unlimitedCgroup))),
+  );
+
+  it.effect("reads the system battery from sysfs and skips other power supplies", () =>
+    Effect.gen(function* () {
+      setup();
+      const snapshot = yield* read;
+
+      assert.deepEqual(snapshot.battery, { percent: 96, charging: false });
+    }).pipe(
+      Effect.provide(
+        linuxHost({
+          ...unlimitedCgroup,
+          "/sys/class/power_supply/AC/type": ["Mains\n"],
+          "/sys/class/power_supply/BAT0/type": ["Battery\n"],
+          "/sys/class/power_supply/BAT0/present": ["1\n"],
+          "/sys/class/power_supply/BAT0/status": ["Discharging\n"],
+          "/sys/class/power_supply/BAT0/capacity": ["96\n"],
+          "/sys/class/power_supply/hid-mouse-battery/type": ["Battery\n"],
+          "/sys/class/power_supply/hid-mouse-battery/scope": ["Device\n"],
+          "/sys/class/power_supply/hid-mouse-battery/capacity": ["20\n"],
+        }),
+      ),
+    ),
   );
 
   it.effect("falls back to host load when the cgroup's cpu.stat is unreadable", () =>

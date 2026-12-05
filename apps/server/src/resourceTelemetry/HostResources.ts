@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import { readWorkingAgentCount } from "./HostResources.activity.ts";
-import { parseMacBattery } from "./HostResources.battery.ts";
+import { parseMacBattery, readLinuxBattery } from "./HostResources.battery.ts";
 import type { HostResourcesSnapshot } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
@@ -216,7 +216,13 @@ const make = Effect.fn("makeHostResources")(function* () {
               Effect.timeout("1 second"),
               Effect.orElseSucceed(() => null),
             )
-        : Effect.succeed(null),
+        : platform === "linux"
+          ? readLinuxBattery().pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.timeout("1 second"),
+              Effect.orElseSucceed(() => null),
+            )
+          : Effect.succeed(null),
     ]);
     return {
       battery,
