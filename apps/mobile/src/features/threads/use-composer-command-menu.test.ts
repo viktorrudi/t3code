@@ -28,6 +28,7 @@ vi.mock("../../state/server", () => ({
 
 import type { ModelOption } from "../../lib/modelOptions";
 import {
+  resolveComposerMentionSearch,
   buildComposerModelItems,
   buildComposerSlashCommandItems,
   resolveComposerCommandSelection,
@@ -245,4 +246,27 @@ describe("mobile environment hash mentions", () => {
       ),
     ).toEqual([]);
   });
+});
+
+describe("mention searches", () => {
+  it.each([false, true])(
+    "searches files and linked threads only outside the personal fork (%s)",
+    (personalFork) => {
+      const environmentId = EnvironmentId.make("local");
+      const linked = EnvironmentId.make("linked");
+      expect(
+        resolveComposerMentionSearch({
+          personalFork,
+          trigger: { kind: "path", query: "wo" },
+          environmentId,
+          projectCwd: "/project",
+          linkedEnvironments: new Map([[linked, "Linked"]]),
+        }),
+      ).toEqual(
+        personalFork
+          ? { cwd: null, query: null, environmentIds: [] }
+          : { cwd: "/project", query: "wo", environmentIds: [environmentId, linked] },
+      );
+    },
+  );
 });

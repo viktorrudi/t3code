@@ -106,6 +106,24 @@ const PULL_REQUEST_STATE_LABELS = {
   merged: msg("merged", { $context: "pull request state" }),
 } as const;
 
+export function resolveComposerMentionSearch(input: {
+  readonly personalFork: boolean;
+  readonly trigger: { readonly kind: string; readonly query: string } | null;
+  readonly environmentId: EnvironmentId | null;
+  readonly projectCwd: string | null;
+  readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
+}) {
+  const enabled = !input.personalFork && input.trigger?.kind === "path";
+  return {
+    cwd: enabled ? input.projectCwd : null,
+    query: enabled ? input.trigger.query : null,
+    environmentIds:
+      enabled && input.environmentId
+        ? [input.environmentId, ...input.linkedEnvironments.keys()]
+        : [],
+  };
+}
+
 export function buildComposerSlashCommandItems(
   input: {
     readonly query: string;
@@ -384,18 +402,19 @@ export function useComposerCommandMenu({
     }
     return detectMobileComposerTrigger(draftMessage, selection.end, personalFork);
   })();
+  const mentionSearch = resolveComposerMentionSearch({
+    personalFork,
+    trigger,
+    environmentId,
+    projectCwd,
+    linkedEnvironments,
+  });
   const pathSearch = useComposerPathSearch({
     environmentId,
-    cwd: trigger?.kind === "path" ? projectCwd : null,
-    query: trigger?.kind === "path" ? trigger.query : null,
+    cwd: mentionSearch.cwd,
+    query: mentionSearch.query,
   });
-  // Mounts older settled threads matching the mention, here and on linked machines, which shells
-  // may leave out.
-  useThreadSearch(
-    trigger?.kind === "path" && environmentId ? [environmentId, ...linkedEnvironments.keys()] : [],
-    trigger?.kind === "path" ? trigger.query : "",
-    { titlesOnly: true },
-  );
+  useThreadSearch(mentionSearch.environmentIds, mentionSearch.query ?? "", { titlesOnly: true });
   const pullRequestSearch = useComposerPullRequestSearch({
     environmentId,
     projectId: pullRequestProjectId,
@@ -554,6 +573,10 @@ export function useComposerCommandMenu({
     }
 
     if (trigger.kind === "path") {
+      if (personalFork)
+        return modelOptions && modelProviders
+          ? buildComposerModelItems(modelOptions, trigger.query, modelProviders, true)
+          : [];
       const threadItems = environmentId
         ? matchComposerThreadItems(
             {
@@ -741,7 +764,7 @@ export function useComposerCommandMenu({
     isLoading:
       trigger?.kind === "pull-request"
         ? pullRequestSearch.isPending
-        : trigger?.kind === "path" && pathSearch.isPending,
+        : mentionSearch.query !== null && pathSearch.isPending,
     error:
       trigger?.kind === "pull-request"
         ? pullRequestProjectId === null || pullRequestRepository === null
