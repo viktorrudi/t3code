@@ -69,8 +69,10 @@ it("registers the activity update token separately from the alert token and unre
       preview: true,
     }),
   );
+  let rotate: ((token: string | null) => Promise<boolean | void>) | undefined;
   vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(true);
   vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
+    rotate = register;
     await register("b".repeat(64));
   });
   using request = vi
@@ -84,6 +86,9 @@ it("registers the activity update token separately from the alert token and unre
     "https://hub.tail123.ts.net/activity",
     { method: "POST", body: JSON.stringify({ token: "b".repeat(64) }) },
   ]);
+  request.mockRejectedValueOnce(new Error("offline"));
+  await expect(rotate!("c".repeat(64))).rejects.toThrow("offline");
+  expect(getPersonalPushState()).toMatchObject({ error: null, liveActivityError: "connection" });
   vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(false);
   vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
     await register(null);

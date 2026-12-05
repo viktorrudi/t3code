@@ -135,8 +135,8 @@ async function syncActivityRegistration() {
         return false;
       });
       activitySerial = next.then(
-        () => {},
-        () => {},
+        () => update({ liveActivityError: null }),
+        () => update({ liveActivityError: "connection" }),
       );
       return next;
     });
