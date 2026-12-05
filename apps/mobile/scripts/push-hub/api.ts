@@ -36,18 +36,28 @@ export function registerDevice(
     id: registration.deviceId,
     token: registration.token,
     preview: registration.preview,
+    ...(registration.alerts === undefined ? {} : { alerts: registration.alerts }),
     credentialHash: hashCredential(credential),
   });
   return Boolean(newPair);
 }
 
 export function registerActivity(state: HubState, deviceId: string, body: unknown) {
-  const { token } = decodeActivityRegistration(body);
-  state.activities = (state.activities ?? []).filter(
-    (activity) => activity.deviceId !== deviceId && activity.token !== token,
-  );
-  if (token) state.activities.push({ deviceId, token });
+  const { token, startToken } = decodeActivityRegistration(body);
+  if (token !== undefined) {
+    state.activities = (state.activities ?? []).filter(
+      (activity) => activity.deviceId !== deviceId && activity.token !== token,
+    );
+    if (token) state.activities.push({ deviceId, token });
+  }
+  if (startToken !== undefined) {
+    state.activityStarts = (state.activityStarts ?? []).filter(
+      (start) => start.deviceId !== deviceId && start.token !== startToken,
+    );
+    if (startToken) state.activityStarts.push({ deviceId, token: startToken });
+  }
 }
 export function invalidateActivity(state: HubState, token: string) {
   state.activities = (state.activities ?? []).filter((activity) => activity.token !== token);
+  state.activityStarts = (state.activityStarts ?? []).filter((start) => start.token !== token);
 }

@@ -5,6 +5,7 @@ import { AppState } from "react-native";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import {
+  addAgentLiveActivityStartTokenListener,
   getAgentLiveActivities,
   startAgentLiveActivity,
 } from "../agent-awareness/agentLiveActivity";
@@ -24,6 +25,7 @@ vi.mock("../../state/preferences", async () => {
   };
 });
 vi.mock("../agent-awareness/agentLiveActivity", () => ({
+  addAgentLiveActivityStartTokenListener: vi.fn(() => ({ remove: vi.fn() })),
   getAgentLiveActivities: vi.fn(),
   startAgentLiveActivity: vi.fn(),
 }));
@@ -37,7 +39,8 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
   );
   vi.mocked(getAgentLiveActivities).mockReturnValue([]);
   const register = vi.fn(async (_token: string | null) => true);
-  await syncPersonalLiveActivity(register);
+  const registerStart = vi.fn(async (_token: string | null) => {});
+  await syncPersonalLiveActivity(register, registerStart);
   expect(startAgentLiveActivity).not.toHaveBeenCalled();
   appAtomRegistry.set(
     mobilePreferencesAtom as Atom.Writable<
@@ -46,7 +49,21 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
     AsyncResult.success({ personalLiveActivityEnabled: true }),
   );
   AppState.currentState = "background";
-  await syncPersonalLiveActivity(register);
+  await syncPersonalLiveActivity(register, registerStart);
+  expect(startAgentLiveActivity).not.toHaveBeenCalled();
+  const startListener = vi.mocked(addAgentLiveActivityStartTokenListener).mock.calls[0]?.[0];
+  startListener?.("start-token");
+  expect(registerStart).toHaveBeenLastCalledWith("start-token");
+  // A card the hub started while the app was closed reports its token from the background.
+  const pushed = {
+    getId: () => "pushed",
+    getPushToken: async () => "pushed-token",
+    addPushTokenListener: vi.fn(() => ({ remove: vi.fn() })),
+    end: vi.fn(async () => {}),
+  };
+  vi.mocked(getAgentLiveActivities).mockReturnValueOnce([pushed as never]);
+  await syncPersonalLiveActivity(register, registerStart);
+  expect(register).toHaveBeenLastCalledWith("pushed-token");
   expect(startAgentLiveActivity).not.toHaveBeenCalled();
   AppState.currentState = "active";
   register.mockResolvedValue(false);
@@ -82,9 +99,10 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
     >,
     AsyncResult.success({ personalLiveActivityEnabled: false }),
   );
-  await syncPersonalLiveActivity(register);
+  await syncPersonalLiveActivity(register, registerStart);
   expect(activity.end).toHaveBeenCalledWith("immediate");
   expect(remove).toHaveBeenCalled();
   expect(register).toHaveBeenLastCalledWith(null);
+  expect(registerStart).toHaveBeenLastCalledWith(null);
   await savePersonalLiveActivityEnabled(false);
 });

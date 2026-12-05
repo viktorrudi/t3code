@@ -92,12 +92,29 @@ function AgentActivity(
 
   // iPhone uses dark Live Activity material, macOS light; choose the web palette variant by color scheme.
   const isLightScheme = environment.colorScheme === "light";
+  // The personal card draws on its own dark surface, so wallpaper never decides contrast.
+  const personal = props.personalFork === true;
   const phaseTint = (phase: AgentActivityPhase | undefined): Foreground => {
     if (environment.isLuminanceReduced) {
       return secondaryForeground;
     }
     if (monochrome) {
       return primaryForeground;
+    }
+    if (personal) {
+      switch (phase) {
+        case "waiting_for_approval":
+        case "waiting_for_input":
+          return "#FBBF24";
+        case "failed":
+          return "#F87171";
+        case "completed":
+          return "#34D399";
+        case "stale":
+          return "#A1A1AA";
+        default:
+          return "#60A5FA";
+      }
     }
     switch (phase) {
       case "waiting_for_approval":
@@ -230,6 +247,36 @@ function AgentActivity(
     </HStack>
   );
 
+  const personalPrimary: Foreground =
+    environment.isLuminanceReduced || monochrome ? primaryForeground : "#F4F4F5";
+  const personalSecondary: Foreground =
+    environment.isLuminanceReduced || monochrome ? secondaryForeground : "#A1A1AA";
+  const renderPersonalRow = (row: AgentActivityRowProps) => (
+    <HStack spacing={8} alignment="center">
+      {renderGlyph(phaseSymbol(row.phase), 13, phaseTint(row.phase))}
+      <Text
+        modifiers={[
+          font({ weight: "semibold", size: 14 }),
+          foregroundStyle(personalPrimary),
+          lineLimit(1),
+        ]}
+      >
+        {row.threadTitle}
+      </Text>
+      <Spacer minLength={8} />
+      <Text
+        modifiers={[
+          font({ weight: "medium", size: 12 }),
+          foregroundStyle(phaseTint(row.phase)),
+          lineLimit(1),
+          layoutPriority(1),
+        ]}
+      >
+        {row.status}
+      </Text>
+    </HStack>
+  );
+
   const renderCompactRow = (row: AgentActivityRowProps) => (
     <HStack spacing={7} alignment="center">
       <Text
@@ -270,8 +317,40 @@ function AgentActivity(
     </HStack>
   );
 
+  const personalBanner = (
+    <VStack
+      alignment="leading"
+      spacing={8}
+      modifiers={[
+        padding({ all: 14 }),
+        activityBackgroundTint("#141417"),
+        ...(deepLink ? [widgetURL(deepLink)] : []),
+      ]}
+    >
+      <HStack spacing={8} alignment="center">
+        {renderLogo(12, personalPrimary)}
+        <Text
+          modifiers={[
+            font({ weight: "medium", size: 13 }),
+            foregroundStyle(personalSecondary),
+            lineLimit(1),
+          ]}
+        >
+          {agentsLabel}
+        </Text>
+        <Spacer minLength={0} />
+      </HStack>
+      {row0 ? renderPersonalRow(row0) : null}
+      {row1 ? renderPersonalRow(row1) : null}
+      {row2 ? renderPersonalRow(row2) : null}
+      {row3 ? renderPersonalRow(row3) : null}
+    </VStack>
+  );
+
   return {
-    banner: (
+    banner: personal ? (
+      personalBanner
+    ) : (
       <VStack
         alignment="leading"
         spacing={6}

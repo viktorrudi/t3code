@@ -8,9 +8,12 @@ export interface HubDevice {
   readonly credentialHash: string;
   readonly token: string;
   readonly preview: boolean;
+  readonly alerts?: boolean;
 }
 export interface HubState {
   activities?: import("./activity.ts").ActivityToken[];
+  /** Push-to-start tokens, which let the hub open the card while the app is closed. */
+  activityStarts?: import("./activity.ts").ActivityToken[];
   devices: HubDevice[];
   observed: Record<string, string | null>;
   seeded: Record<string, boolean>;
@@ -80,6 +83,7 @@ export function observeCandidates(
     state.observed[id] = key;
     if (!candidate || previous === key || firstSync) continue;
     for (const device of state.devices) {
+      if (device.alerts === false) continue;
       const deliveryKey = `${device.id}:${key}`;
       if (
         state.delivered[deliveryKey] !== undefined ||

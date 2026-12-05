@@ -20,6 +20,7 @@ import {
   forgetPersonalPush,
   getPersonalPushState,
   refreshPersonalPush,
+  setPersonalPushAlerts,
   setPersonalPushPreview,
   subscribePersonalPush,
 } from "./registration";
@@ -68,17 +69,31 @@ export function PersonalPushSettings() {
                 }}
               />
               <SettingsSwitchRow
-                icon="text.bubble"
-                label={gt("Response previews")}
+                icon="bell.badge"
+                label={gt("Chat alerts")}
                 subtitle={gt(
-                  "Include the beginning of the response in notifications sent through Apple.",
+                  "Alert when a chat finishes or needs you. The Live Activity works without them.",
                 )}
-                value={state.preview}
+                value={state.alerts}
                 disabled={state.busy}
                 onValueChange={(value) => {
-                  void setPersonalPushPreview(value);
+                  void setPersonalPushAlerts(value);
                 }}
               />
+              {state.alerts ? (
+                <SettingsSwitchRow
+                  icon="text.bubble"
+                  label={gt("Response previews")}
+                  subtitle={gt(
+                    "Include the beginning of the response in notifications sent through Apple.",
+                  )}
+                  value={state.preview}
+                  disabled={state.busy}
+                  onValueChange={(value) => {
+                    void setPersonalPushPreview(value);
+                  }}
+                />
+              ) : null}
               <SettingsRow
                 icon="bell.badge"
                 label={gt("Disconnect notifications")}

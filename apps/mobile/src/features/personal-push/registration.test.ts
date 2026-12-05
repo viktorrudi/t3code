@@ -7,6 +7,7 @@ import {
   getPersonalPushState,
   installPersonalPushRegistration,
   setPersonalLiveActivity,
+  setPersonalPushAlerts,
   refreshPersonalPush,
 } from "./registration";
 import * as Notifications from "expo-notifications";
@@ -28,7 +29,7 @@ vi.mock("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: "private",
 }));
 vi.mock("expo-notifications", () => ({
-  getPermissionsAsync: async () => ({ granted: true }),
+  getPermissionsAsync: vi.fn(async () => ({ granted: true })),
   requestPermissionsAsync: async () => ({ granted: true }),
   getDevicePushTokenAsync: vi.fn(async () => ({ type: "ios", data: "a".repeat(64) })),
   addPushTokenListener: vi.fn(() => ({ remove() {} })),
@@ -158,4 +159,30 @@ it("registers once more, not forever, when iOS reports the same token on every r
   uninstall();
   expect(registrations() - settled).toBe(1);
   expect(getPersonalPushState().busy).toBe(false);
+});
+
+it("keeps the Live Activity registration without alert permission once chat alerts are off", async () => {
+  let saved: string | null = JSON.stringify({
+    origin: "https://hub.tail123.ts.net",
+    deviceId: "00000000-0000-0000-0000-000000000001",
+    credential: "a".repeat(43),
+    preview: true,
+  });
+  vi.mocked(SecureStore.getItemAsync).mockImplementation(async () => saved);
+  vi.mocked(SecureStore.setItemAsync).mockImplementation(async (_key, value) => {
+    saved = value;
+  });
+  vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: false } as never);
+  using request = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ environments: [], deliveryError: null }), { status: 200 }),
+    );
+  await refreshPersonalPush();
+  expect(getPersonalPushState().error).toBe("permission");
+  await setPersonalPushAlerts(false);
+  const registration = request.mock.calls.find(([url]) => String(url).endsWith("/register"));
+  expect(JSON.parse(String(registration?.[1]?.body))).toMatchObject({ alerts: false });
+  expect(getPersonalPushState()).toMatchObject({ alerts: false, error: null });
 });

@@ -69,13 +69,19 @@ export function makeApnsWidgetSender(config: ApnsConfig) {
 
 export function makeApnsActivitySender(config: ApnsConfig) {
   const post = makeApnsClient(config);
-  return (token: string, payload: { aps: { event: "update" | "end" } }) =>
+  return (
+    token: string,
+    payload: { aps: { event: "start" | "update" | "end" } },
+    urgent: boolean,
+  ) =>
     post(
       token,
       {
         "apns-topic": `${config.bundleId}.push-type.liveactivity`,
         "apns-push-type": "liveactivity",
-        "apns-priority": payload.aps.event === "end" ? "10" : "5",
+        // Low priority may be held for minutes; visible changes need high priority, which the
+        // app's frequent-updates budget allows.
+        "apns-priority": urgent || payload.aps.event !== "update" ? "10" : "5",
       },
       payload,
     );

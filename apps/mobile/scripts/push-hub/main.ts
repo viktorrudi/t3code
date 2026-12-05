@@ -149,6 +149,8 @@ async function main() {
         throw new HubStorageError({ cause: error });
       }
     };
+    // Assigned once the delivery loop exists; requests can arrive before that.
+    let scheduleDelivery = () => {};
     const server = NodeHttp.createServer((request, response) => {
       void (async () => {
         if (request.headers.origin) {
@@ -208,17 +210,20 @@ async function main() {
               .end(JSON.stringify(health));
           } else if (device && request.method === "POST" && request.url === "/activity") {
             const previous = state.activities;
+            const previousStarts = state.activityStarts;
             registerActivity(state, device.id, JSON.parse(text));
             try {
               await persist();
             } catch (error) {
               state.activities = previous;
+              state.activityStarts = previousStarts;
               throw error;
             }
+            scheduleDelivery();
             response.writeHead(200, { "Content-Type": "application/json" }).end(
               JSON.stringify({
                 ...health,
-                activityBusy: activityLifecycle.current(Date.now()).state.activeCount > 0,
+                activityBusy: activityLifecycle.current(Date.now()).state.activities.length > 0,
               }),
             );
           } else if (device && request.method === "DELETE" && request.url === "/register") {
@@ -265,7 +270,9 @@ async function main() {
     const sendActivity = makeApnsActivitySender(config.apns);
     let delivering = false;
     let lastHealthWrite = 0;
-    const timer = setInterval(() => {
+    // Devices the hub opened a card on in this busy period; one push-to-start each.
+    const startedFor = new Set<string>();
+    const deliver = () => {
       if (delivering) return;
       delivering = true;
       void (async () => {
@@ -282,8 +289,36 @@ async function main() {
           });
         }
         const snapshot = activityLifecycle.current(Date.now());
+        if (snapshot.end) startedFor.clear();
         if (snapshot.deliver && (!activityRetry || Date.now() >= activityRetry.until)) {
-          const activities = await transact(async () => [...(state.activities ?? [])]);
+          const { activities, starts } = await transact(async () => ({
+            activities: [...(state.activities ?? [])],
+            starts: [...(state.activityStarts ?? [])],
+          }));
+          const sendTo = async (
+            token: string,
+            event: "start" | "update" | "end",
+            at: number,
+            urgent: boolean,
+          ) => {
+            const result = await sendActivity(
+              token,
+              activityPayload(snapshot.state, event, at),
+              urgent,
+            ).catch(() => ({ status: 503, reason: "TransportUnavailable" }));
+            const retry = activityBackoff(activityRetry, result, Date.now());
+            if (retry && !activityRetry)
+              console.error("Live Activity APNs configuration rejected; backing off.");
+            activityRetry = retry;
+            if (invalidActivityToken(result)) {
+              await transact(async () => {
+                invalidateActivity(state, token);
+                activitySent.delete(token);
+                await persist();
+              });
+            }
+            return result;
+          };
           for (const activity of activities) {
             const delivery = activityDelivery(
               activitySent.get(activity.token),
@@ -292,26 +327,39 @@ async function main() {
               snapshot.end,
             );
             if (!delivery) continue;
-            const result = await sendActivity(
+            const result = await sendTo(
               activity.token,
-              activityPayload(snapshot.state, delivery.event, delivery.at),
-            ).catch(() => ({ status: 503, reason: "TransportUnavailable" }));
-            const retry = activityBackoff(activityRetry, result, Date.now());
-            if (retry && !activityRetry)
-              console.error("Live Activity APNs configuration rejected; backing off.");
-            activityRetry = retry;
+              delivery.event,
+              delivery.at,
+              delivery.urgent,
+            );
             activitySent.set(activity.token, {
               key: result.status === 200 ? delivery.key : "",
               at: delivery.at,
             });
-            if (invalidActivityToken(result)) {
+            // An ended card is gone for good; the next busy period starts a new one.
+            if (delivery.event === "end" && result.status === 200) {
+              activitySent.delete(activity.token);
               await transact(async () => {
-                invalidateActivity(state, activity.token);
-                activitySent.delete(activity.token);
+                state.activities = state.activities?.filter(
+                  (value) => value.token !== activity.token,
+                );
                 await persist();
               });
             }
             if (activityRetry) break;
+          }
+          if (!snapshot.end && !activityRetry) {
+            for (const start of starts) {
+              if (
+                startedFor.has(start.deviceId) ||
+                activities.some((activity) => activity.deviceId === start.deviceId)
+              )
+                continue;
+              startedFor.add(start.deviceId);
+              await sendTo(start.token, "start", Date.now(), true);
+              if (activityRetry) break;
+            }
           }
         }
         if (Date.now() - lastHealthWrite >= 30_000) {
@@ -329,7 +377,16 @@ async function main() {
         .finally(() => {
           delivering = false;
         });
-    }, 2000);
+    };
+    const timer = setInterval(deliver, 2000);
+    let deliverSoon: ReturnType<typeof setTimeout> | undefined;
+    // Shell changes reach the phone without waiting for the next tick.
+    scheduleDelivery = () => {
+      deliverSoon ??= setTimeout(() => {
+        deliverSoon = undefined;
+        deliver();
+      }, 250);
+    };
     const watchers = config.environments.map(async (environment, index) => {
       while (!shutdown.signal.aborted) {
         const threads = new Map<string, OrchestrationV2ThreadShell>();
@@ -344,6 +401,7 @@ async function main() {
               if (!initialized) return;
               health.environments[index]!.connected = true;
               activityLifecycle.observe(environment.environmentId, threads);
+              scheduleDelivery();
               const candidates = notificationCandidates(
                 environment.environmentId,
                 threads,
@@ -402,6 +460,7 @@ async function main() {
     });
     await Promise.all(watchers);
     clearInterval(timer);
+    clearTimeout(deliverSoon);
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await serial;
   }

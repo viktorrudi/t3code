@@ -10,7 +10,7 @@ export function prepareDelivery(state: HubState, now: number) {
   state.pending = state.pending.filter(
     (job) =>
       now - job.candidate.eventAt < 3600_000 &&
-      state.devices.some((device) => device.id === job.deviceId) &&
+      state.devices.some((device) => device.id === job.deviceId && device.alerts !== false) &&
       state.observed[`${job.candidate.environmentId}:${job.candidate.threadId}`] ===
         job.candidate.key,
   );

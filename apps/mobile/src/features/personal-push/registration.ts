@@ -21,6 +21,7 @@ type State = {
   readonly configured: boolean;
   readonly busy: boolean;
   readonly preview: boolean;
+  readonly alerts: boolean;
   readonly error: "permission" | "registration" | "connection" | null;
   readonly status: HubStatus | null;
 };
@@ -30,6 +31,7 @@ let state: State = {
   configured: false,
   busy: false,
   preview: true,
+  alerts: true,
   error: null,
   status: null,
 };
@@ -38,6 +40,7 @@ let serial = Promise.resolve();
 let activitySerial = Promise.resolve();
 // iOS reports the token to listeners on every request, including the app's own.
 let knownDeviceToken: string | null = null;
+let knownStartToken: string | null | undefined;
 export const getPersonalPushState = () => state;
 export function subscribePersonalPush(listener: () => void) {
   listeners.add(listener);
@@ -60,6 +63,7 @@ async function readCredential(): Promise<HubCredential | null> {
     await savePersonalLiveActivityEnabled(false);
     await syncPersonalLiveActivity(async () => {});
     await SecureStore.deleteItemAsync(storageKey);
+    knownStartToken = undefined;
     update({ liveActivity: false, configured: false, status: null, error: "registration" });
     return null;
   }
@@ -108,9 +112,10 @@ function enqueue(operation: () => Promise<void>) {
   return next;
 }
 async function register(credential: HubCredential) {
-  update({ configured: true, preview: credential.preview });
-  const permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted) {
+  const alerts = credential.alerts !== false;
+  update({ configured: true, preview: credential.preview, alerts });
+  // Remote registration works without alert permission, which only chat alerts need.
+  if (alerts && !(await Notifications.getPermissionsAsync()).granted) {
     await syncActivityRegistration();
     throw new Error("permission");
   }
@@ -121,28 +126,38 @@ async function register(credential: HubCredential) {
     deviceId: credential.deviceId,
     token: token.data,
     preview: credential.preview,
+    alerts,
   });
   update({ error: null, status });
   await syncActivityRegistration();
 }
 async function syncActivityRegistration() {
-  try {
-    await syncPersonalLiveActivity((token) => {
-      const next = activitySerial.then(async () => {
-        if (token && !personalLiveActivityEnabled()) return;
-        const current = await readCredential();
-        if (current) {
-          const status = await request(current, "POST", { token }, "/activity");
-          return status?.activityBusy === true;
-        }
-        return false;
-      });
-      activitySerial = next.then(
-        () => update({ liveActivityError: null }),
-        () => update({ liveActivityError: "connection" }),
-      );
-      return next;
+  const post = <T>(
+    body: { token?: string | null; startToken?: string | null },
+    read: (status: HubStatus | null) => T,
+    fallback: T,
+  ) => {
+    const next = activitySerial.then(async () => {
+      const token = body.token ?? body.startToken;
+      if (token && !personalLiveActivityEnabled()) return fallback;
+      const current = await readCredential();
+      return current ? read(await request(current, "POST", body, "/activity")) : fallback;
     });
+    activitySerial = next.then(
+      () => update({ liveActivityError: null }),
+      () => update({ liveActivityError: "connection" }),
+    );
+    return next;
+  };
+  try {
+    await syncPersonalLiveActivity(
+      (token) => post({ token }, (status) => status?.activityBusy === true, false),
+      async (startToken) => {
+        if (startToken === knownStartToken) return;
+        await post({ startToken }, () => undefined, undefined);
+        knownStartToken = startToken;
+      },
+    );
     update({ liveActivityError: null });
   } catch (error) {
     update({
@@ -187,13 +202,28 @@ export function connectPersonalPush(invitation: string) {
     await register(credential);
   });
 }
+export function setPersonalPushAlerts(alerts: boolean) {
+  return enqueue(async () => {
+    const credential = await readCredential();
+    if (!credential) return;
+    const next = { ...credential, alerts };
+    if (alerts && !(await Notifications.getPermissionsAsync()).granted) {
+      const permission = await Notifications.requestPermissionsAsync({
+        ios: { allowAlert: true, allowSound: true, allowBadge: true },
+      });
+      if (!permission.granted) throw new Error("permission");
+    }
+    await SecureStore.setItemAsync(storageKey, JSON.stringify(next), {
+      keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+    });
+    await register(next);
+  });
+}
 export function setPersonalPushPreview(preview: boolean) {
   return enqueue(async () => {
     const credential = await readCredential();
     if (!credential) return;
     const next = { ...credential, preview };
-    const permission = await Notifications.getPermissionsAsync();
-    if (!permission.granted) throw new Error("permission");
     await SecureStore.setItemAsync(storageKey, JSON.stringify(next), {
       keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
     });
@@ -213,6 +243,7 @@ export function disconnectPersonalPush() {
     await savePersonalLiveActivityEnabled(false);
     await syncPersonalLiveActivity(async () => {});
     await SecureStore.deleteItemAsync(storageKey);
+    knownStartToken = undefined;
     update({ liveActivity: false, configured: false, error: null, status: null });
   });
 }
@@ -221,6 +252,7 @@ export function forgetPersonalPush() {
     await savePersonalLiveActivityEnabled(false);
     await syncPersonalLiveActivity(async () => {});
     await SecureStore.deleteItemAsync(storageKey);
+    knownStartToken = undefined;
     update({ liveActivity: false, configured: false, error: null, status: null });
   });
 }

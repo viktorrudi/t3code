@@ -142,13 +142,16 @@ signing and does not register with the production hub.
 
 The personal app's **Live Activity** setting is off by default. Connect notifications,
 then enable it while the app is open. The hub combines paired environments into
-one card with up to four rows. A completed run remains unread until its shell's
-`lastVisitedAt` reaches `latestRunCompletedAt`; a missing visit counts as unread.
-A disconnected environment keeps its last rows for two minutes, then drops out.
-The hub refreshes unchanged cards every minute to renew their two-minute stale
-date, shows finished rows as soon as work stops, and ends the card once after
-five idle minutes. The app starts a card only while the hub reports work, so
-work that begins while the app is closed appears at the next foreground.
+one card with up to four rows: threads the thread list shows (no subagents, side
+chats or tasks delegated from an open thread) that are working, need you, or
+finished unread. A completed run stays until its shell's `lastVisitedAt` reaches
+`latestRunCompletedAt`, so opening it from any client clears it. Changes go out
+within about a second at high priority; unchanged cards renew their two-minute
+stale date each minute. The hub ends the card as soon as it has no rows and starts
+a new one through the phone's push-to-start token when work appears, even with the
+app closed. A disconnected environment keeps its last rows for two minutes.
+**Chat alerts** can be turned off separately; the hub then sends that phone only
+Live Activity updates.
 Deploy the updated hub before shipping the phone toggle. Existing alert devices
 and alert delivery keep their current behavior without activity registrations.
 

@@ -1,4 +1,8 @@
-import type { EnvironmentId, OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import {
+  isListedThreadLineage,
+  type EnvironmentId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 import { projectThreadAwarenessV2, subagentAwaitsUser } from "@t3tools/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
 import type { AgentActivityProps, AgentActivityRowProps } from "../../src/widgets/AgentActivity";
@@ -7,12 +11,23 @@ export interface ActivityToken {
   readonly deviceId: string;
   readonly token: string;
 }
-export function aggregateActivity(
-  environments: ReadonlyMap<EnvironmentId, ReadonlyMap<string, OrchestrationV2ThreadShell>>,
-): AgentActivityProps {
+type Environments = ReadonlyMap<EnvironmentId, ReadonlyMap<string, OrchestrationV2ThreadShell>>;
+
+// Matches the thread list: subagents, side chats and tasks delegated from an open thread
+// live under their parent, so only the parent can appear.
+function listed(thread: OrchestrationV2ThreadShell, environments: Environments) {
+  if (!isListedThreadLineage(thread.lineage)) return false;
+  const from = thread.delegatedFrom;
+  if (!from) return true;
+  const parent = environments.get(from.environmentId)?.get(from.threadId);
+  return !parent || parent.archivedAt !== null || parent.deletedAt !== null;
+}
+
+export function aggregateActivity(environments: Environments): AgentActivityProps {
   const rows: AgentActivityRowProps[] = [];
   let running = 0;
   let needsYou = 0;
+  let done = 0;
   for (const [environmentId, threads] of environments) {
     const children = new Map<string, OrchestrationV2ThreadShell>();
     for (const child of threads.values()) {
@@ -22,7 +37,7 @@ export function aggregateActivity(
         children.set(child.lineage.rootThreadId, child);
     }
     for (const thread of threads.values()) {
-      if (thread.deletedAt || thread.archivedAt) continue;
+      if (thread.deletedAt || thread.archivedAt || !listed(thread, environments)) continue;
       const child = children.get(thread.id);
       const state = projectThreadAwarenessV2({
         environmentId,
@@ -43,12 +58,16 @@ export function aggregateActivity(
       if (phase === "running" || phase === "starting") running++;
       else if (phase === "waiting_for_approval" || phase === "waiting_for_input") needsYou++;
       else if (
-        phase !== "completed" ||
-        !thread.latestRunCompletedAt ||
-        (thread.lastVisitedAt &&
-          DateTime.isLessThanOrEqualTo(thread.latestRunCompletedAt, thread.lastVisitedAt))
+        phase === "completed" &&
+        thread.latestRunCompletedAt &&
+        // A visit from any client marks the thread read on the environment that owns it.
+        !(
+          thread.lastVisitedAt &&
+          DateTime.isLessThanOrEqualTo(thread.latestRunCompletedAt, thread.lastVisitedAt)
+        )
       )
-        continue;
+        done++;
+      else continue;
       rows.push({
         ...state,
         threadTitle: Array.from(
@@ -61,9 +80,9 @@ export function aggregateActivity(
         modelTitle: "",
         status:
           phase === "waiting_for_approval"
-            ? "Approval"
+            ? "Needs approval"
             : phase === "waiting_for_input"
-              ? "Question"
+              ? "Needs input"
               : phase === "starting"
                 ? "Setting up"
                 : phase === "running"
@@ -81,15 +100,21 @@ export function aggregateActivity(
       a.environmentId.localeCompare(b.environmentId) ||
       a.threadId.localeCompare(b.threadId),
   );
+  const summary = [
+    running > 0 ? `${running} working` : null,
+    needsYou > 0 ? `${needsYou} ${needsYou === 1 ? "needs" : "need"} you` : null,
+    done > 0 ? `${done} done` : null,
+  ];
   return {
     personalFork: true,
     urlScheme: "t3code-personal",
     title: "Agent activity",
     subtitle: "",
     activeCount: running + needsYou,
-    personalSummary: `${running} ${running === 1 ? "agent" : "agents"} running, ${needsYou} need you`,
+    personalSummary: summary.filter(Boolean).join(" · "),
     updatedAt: "",
-    activities: rows.slice(0, 4),
+    // Row times change on every event; leaving them out keeps unchanged cards from re-sending.
+    activities: rows.slice(0, 4).map((row) => ({ ...row, updatedAt: "" })),
   };
 }
 
@@ -102,47 +127,48 @@ export function activityDelivery(
   const key = end ? "end" : JSON.stringify(state);
   // An ended activity is gone on the phone; repeating the end only wastes APNs budget.
   if (previous?.key === key && (end || now - previous.at < 60_000)) return null;
-  if (previous && now - previous.at < 5000) return null;
-  return { key, at: now, event: end ? ("end" as const) : ("update" as const) };
+  if (previous && now - previous.at < 1000) return null;
+  // Visible changes go out immediately; the minute refresh only renews the stale date.
+  const urgent = previous?.key !== key;
+  return { key, at: now, urgent, event: end ? ("end" as const) : ("update" as const) };
 }
-export function activityPayload(state: AgentActivityProps, event: "update" | "end", now: number) {
+export function activityPayload(
+  state: AgentActivityProps,
+  event: "start" | "update" | "end",
+  now: number,
+) {
   const timestamp = Math.floor(now / 1000);
-  const bounded = { ...state, activities: [...state.activities] };
-  while (
-    Buffer.byteLength(
-      JSON.stringify({
-        aps: {
-          timestamp,
-          event,
-          "content-state": { name: "AgentActivity", props: JSON.stringify(bounded) },
-          "stale-date": timestamp + 120,
-          "dismissal-date": timestamp,
-        },
-      }),
-    ) > 4096 &&
-    bounded.activities.length > 0
-  )
-    bounded.activities.pop();
-  return {
-    aps: {
-      timestamp,
-      event,
-      "content-state": { name: "AgentActivity", props: JSON.stringify(bounded) },
-      "stale-date": timestamp + 120,
-      ...(event === "end" ? { "dismissal-date": timestamp } : {}),
+  const aps = (activities: AgentActivityProps["activities"]) => ({
+    timestamp,
+    event,
+    "content-state": {
+      name: "AgentActivity",
+      props: JSON.stringify({ ...state, activities }),
     },
-  };
+    "stale-date": timestamp + 120,
+    ...(event === "end" ? { "dismissal-date": timestamp } : {}),
+    // A push-started activity needs its attribute type and an alert to appear.
+    ...(event === "start"
+      ? {
+          "attributes-type": "LiveActivityAttributes",
+          attributes: {},
+          alert: { title: "T3", body: state.personalSummary ?? "" },
+        }
+      : {}),
+  });
+  const bounded = [...state.activities];
+  while (Buffer.byteLength(JSON.stringify({ aps: aps(bounded) })) > 4096 && bounded.length > 0)
+    bounded.pop();
+  return { aps: aps(bounded) };
 }
 
 // A short disconnect (e.g. a host update) keeps its last rows; a longer one stops counting.
 const DISCONNECT_GRACE_MS = 120_000;
 const STARTUP_GRACE_MS = 30_000;
-const IDLE_END_MS = 300_000;
 
 export class ActivityLifecycle {
   readonly shells = new Map<EnvironmentId, ReadonlyMap<string, OrchestrationV2ThreadShell>>();
   private readonly disconnectedAt = new Map<EnvironmentId, number>();
-  private idleSince: number | undefined;
   constructor(
     private readonly environments: ReadonlyArray<EnvironmentId>,
     private readonly startedAt: number,
@@ -165,13 +191,12 @@ export class ActivityLifecycle {
     const ready =
       now - this.startedAt >= STARTUP_GRACE_MS ||
       this.environments.every((id) => this.shells.has(id));
-    // Never end on zero observations, e.g. a hub started without network.
-    if (state.activeCount > 0 || this.shells.size === 0) this.idleSince = undefined;
-    else this.idleSince ??= now;
+    // The card shows only while it has rows. Never end on zero observations, e.g. a hub
+    // started without network.
     return {
       state,
       deliver: ready,
-      end: this.idleSince !== undefined && now - this.idleSince >= IDLE_END_MS,
+      end: state.activities.length === 0 && this.shells.size > 0,
     };
   }
 }

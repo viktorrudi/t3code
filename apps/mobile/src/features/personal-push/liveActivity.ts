@@ -5,12 +5,14 @@ import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import {
+  addAgentLiveActivityStartTokenListener,
   getAgentLiveActivities,
   startAgentLiveActivity,
 } from "../agent-awareness/agentLiveActivity";
 
 let observedId: string | null = null;
 let subscription: { remove(): void } | undefined;
+let startSubscription: { remove(): void } | undefined;
 export function personalLiveActivityEnabled() {
   const preferences = appAtomRegistry.get(mobilePreferencesAtom);
   return (
@@ -24,6 +26,7 @@ export async function savePersonalLiveActivityEnabled(enabled: boolean) {
 }
 export async function syncPersonalLiveActivity(
   register: (token: string | null) => Promise<boolean | void>,
+  registerStart: (token: string | null) => Promise<void> = async () => {},
 ) {
   await Effect.runPromise(
     AtomRegistry.getResult(appAtomRegistry, mobilePreferencesAtom, { suspendOnWaiting: true }),
@@ -31,14 +34,21 @@ export async function syncPersonalLiveActivity(
   if (!personalLiveActivityEnabled()) {
     subscription?.remove();
     subscription = undefined;
+    startSubscription?.remove();
+    startSubscription = undefined;
     observedId = null;
     for (const activity of getAgentLiveActivities()) await activity.end("immediate");
     await register(null);
+    await registerStart(null);
     return;
   }
-  if (AppState.currentState !== "active") return;
+  startSubscription ??= addAgentLiveActivityStartTokenListener((token) => {
+    if (personalLiveActivityEnabled()) void registerStart(token).catch(() => {});
+  });
+  // In the background the app only reports a card the hub started; it starts one in front.
   const activities = getAgentLiveActivities();
-  if (activities.length === 0 && !(await register(null))) return;
+  if (activities.length === 0 && (AppState.currentState !== "active" || !(await register(null))))
+    return;
   for (const extra of activities.slice(1)) await extra.end("immediate");
   let activity = activities[0];
   try {
@@ -52,7 +62,8 @@ export async function syncPersonalLiveActivity(
         title: "",
         subtitle: "",
         activeCount: 0,
-        personalSummary: "0 agents running, 0 need you",
+        // The hub replaces this as soon as it has the card's token.
+        personalSummary: "Updating…",
         updatedAt: new Date().toISOString(),
         activities: [],
       }) ?? undefined;

@@ -1,5 +1,11 @@
 import { expect, it } from "vite-plus/test";
-import { EnvironmentId, RunId, ThreadId, RuntimeRequestId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  RuntimeRequestId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { makeRawThreadShell } from "../../src/test-fixtures";
 import {
@@ -36,7 +42,7 @@ it("aggregates environments, prioritizes needs input, bounds rows and keeps only
     "Done",
   ]);
   expect(aggregateActivity(environments).activities[0]?.threadTitle).toBe("a".repeat(59) + "👩🏽‍💻");
-  expect(aggregateActivity(environments).personalSummary).toBe("1 agent running, 0 need you");
+  expect(aggregateActivity(environments).personalSummary).toBe("1 working · 1 done");
   expect(activityDelivery(undefined, aggregateActivity(environments), 10_000)?.event).toBe(
     "update",
   );
@@ -57,23 +63,78 @@ it("aggregates environments, prioritizes needs input, bounds rows and keeps only
   many.set(waiting.id, waiting);
   environments.set(EnvironmentId.make("two"), many);
   expect(aggregateActivity(environments)).toMatchObject({
-    personalSummary: "6 agents running, 1 need you",
+    personalSummary: "6 working · 1 needs you",
   });
   expect(aggregateActivity(environments).activities).toHaveLength(4);
-  expect(aggregateActivity(environments).activities[0]?.status).toBe("Question");
+  expect(aggregateActivity(environments).activities[0]?.status).toBe("Needs input");
   environments.delete(EnvironmentId.make("two"));
   expect(aggregateActivity(environments).activities).toHaveLength(0);
 });
 
-it("coalesces updates, shows idle state as an update and sends a single end", () => {
+it("lists only threads the thread list shows, so helpers never linger as unread", () => {
+  const at = DateTime.makeUnsafe("2026-12-05T12:00:00Z");
+  const one = EnvironmentId.make("one");
+  const two = EnvironmentId.make("two");
+  const parent = makeRawThreadShell({ id: ThreadId.make("parent"), title: "Parent" });
+  const done = (id: string, extra: Partial<OrchestrationV2ThreadShell>) =>
+    makeRawThreadShell({
+      id: ThreadId.make(id),
+      title: id,
+      status: "completed",
+      latestRunId: RunId.make(`${id}-run`),
+      latestRunCompletedAt: at,
+      lastVisitedAt: null,
+      ...extra,
+    });
+  const subagent = done("subagent", {
+    lineage: {
+      rootThreadId: parent.id,
+      parentThreadId: parent.id,
+      relationshipToParent: "subagent",
+    },
+  });
+  const sideChat = done("side-chat", {
+    lineage: {
+      rootThreadId: parent.id,
+      parentThreadId: parent.id,
+      relationshipToParent: null,
+      sideChat: true,
+    },
+  });
+  const delegated = done("delegated", {
+    delegatedFrom: { environmentId: one, threadId: parent.id, title: "Parent" },
+  });
+  const orphaned = done("orphaned", {
+    delegatedFrom: { environmentId: one, threadId: ThreadId.make("gone"), title: "Gone" },
+  });
+  const environments = new Map([
+    [one, new Map([[parent.id, parent]])],
+    [
+      two,
+      new Map(
+        [subagent, sideChat, delegated, orphaned].map((thread) => [thread.id, thread] as const),
+      ),
+    ],
+  ]);
+  expect(aggregateActivity(environments).activities.map((row) => row.threadTitle)).toEqual([
+    "orphaned",
+  ]);
+  environments.set(one, new Map([[parent.id, { ...parent, archivedAt: at }]]));
+  expect(aggregateActivity(environments).activities.map((row) => row.threadTitle)).toEqual([
+    "delegated",
+    "orphaned",
+  ]);
+});
+
+it("sends changes at once at high priority, renews quietly and sends a single end", () => {
   const idle = aggregateActivity(new Map());
   const first = activityDelivery(undefined, idle, 10_000)!;
-  expect(first.event).toBe("update");
+  expect(first).toMatchObject({ event: "update", urgent: true });
   expect(activityDelivery(first, idle, 20_000)).toBeNull();
-  expect(activityDelivery(first, idle, 70_000)?.event).toBe("update");
+  expect(activityDelivery(first, idle, 70_000)).toMatchObject({ event: "update", urgent: false });
   const changed = { ...idle, personalSummary: "changed" };
-  expect(activityDelivery(first, changed, 14_999)).toBeNull();
-  expect(activityDelivery(first, changed, 15_000)?.event).toBe("update");
+  expect(activityDelivery(first, changed, 10_999)).toBeNull();
+  expect(activityDelivery(first, changed, 11_000)).toMatchObject({ event: "update", urgent: true });
   const ended = activityDelivery(first, idle, 15_000, true)!;
   expect(ended.event).toBe("end");
   expect(activityDelivery(ended, idle, 1_000_000, true)).toBeNull();
@@ -101,6 +162,12 @@ it("rotates and invalidates activity tokens without deleting alert registrations
   invalidateActivity(state, "b".repeat(64));
   expect(state.activities).toHaveLength(0);
   expect(state.devices).toHaveLength(1);
+  registerActivity(state, "phone", { startToken: "c".repeat(64) });
+  registerActivity(state, "phone", { token: "d".repeat(64) });
+  expect(state.activityStarts).toEqual([{ deviceId: "phone", token: "c".repeat(64) }]);
+  registerActivity(state, "phone", { startToken: null });
+  expect(state.activityStarts).toEqual([]);
+  expect(state.activities).toEqual([{ deviceId: "phone", token: "d".repeat(64) }]);
 });
 
 it("reads old hub state without activity tokens and persists registrations across restarts", async () => {
@@ -137,7 +204,7 @@ it("reads old hub state without activity tokens and persists registrations acros
   }
 });
 
-it("keeps updating while an environment is down and ends only after five idle minutes", () => {
+it("keeps rows through a short disconnect and ends as soon as nothing is left to show", () => {
   const one = EnvironmentId.make("one");
   const two = EnvironmentId.make("two");
   const lifecycle = new ActivityLifecycle([one, two], 0);
@@ -153,13 +220,21 @@ it("keeps updating while an environment is down and ends only after five idle mi
   lifecycle.disconnect(two, 50_000);
   expect(lifecycle.current(169_999).state.activeCount).toBe(2);
   expect(lifecycle.current(170_000)).toMatchObject({ deliver: true, state: { activeCount: 1 } });
-  // Finishing work stays visible as an update until the idle grace passes.
   lifecycle.observe(one, new Map());
-  expect(lifecycle.current(200_000)).toMatchObject({ deliver: true, end: false });
-  expect(lifecycle.current(499_999).end).toBe(false);
-  expect(lifecycle.current(500_000).end).toBe(true);
+  expect(lifecycle.current(200_000)).toMatchObject({ deliver: true, end: true });
   lifecycle.observe(two, new Map([[running.id, running]]));
-  expect(lifecycle.current(510_000)).toMatchObject({ end: false, state: { activeCount: 1 } });
+  expect(lifecycle.current(210_000)).toMatchObject({ end: false, state: { activeCount: 1 } });
+});
+
+it("starts a card by push with the attributes iOS needs", () => {
+  const state = aggregateActivity(new Map());
+  expect(activityPayload(state, "start", 15_000).aps).toMatchObject({
+    event: "start",
+    "attributes-type": "LiveActivityAttributes",
+    attributes: {},
+    alert: { title: "T3" },
+  });
+  expect(activityPayload(state, "update", 15_000).aps).not.toHaveProperty("attributes-type");
 });
 
 it("bounds Unicode payloads and distinguishes permanent tokens from configuration failures", () => {

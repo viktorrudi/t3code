@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { plainPreview } from "./notifications.ts";
 import { apnsPayload } from "./apns.ts";
 import { observeCandidates, type HubState } from "./store.ts";
+import { prepareDelivery } from "./delivery.ts";
 import { updateNotificationThreads } from "./shell.ts";
 
 it("keeps thread completions through metadata-only shell refreshes until delivery", async () => {
@@ -101,6 +102,15 @@ it("preserves notification identity across reconnects and avoids historical aler
   const next = { ...candidate, key: "env:thread:next-run:completed" };
   observeCandidates(state, "env", [next], ["thread"], 300, false);
   expect(state.pending).toHaveLength(1);
+  // A phone that turned chat alerts off keeps only its Live Activity.
+  const quiet: HubState = {
+    ...JSON.parse(JSON.stringify(state)),
+    devices: [{ ...state.devices[0]!, alerts: false }],
+  };
+  expect(prepareDelivery(quiet, 300)).toBeNull();
+  expect(quiet.pending).toHaveLength(0);
+  observeCandidates(quiet, "env", [{ ...next, key: "quiet" }], ["thread"], 310, false);
+  expect(quiet.pending).toHaveLength(0);
   const restarted = JSON.parse(JSON.stringify(state)) as HubState;
   observeCandidates(restarted, "env", [next], ["thread"], 400, true);
   expect(restarted.pending).toHaveLength(1);
