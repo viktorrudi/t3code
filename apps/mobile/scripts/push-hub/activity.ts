@@ -97,18 +97,13 @@ export function activityDelivery(
   previous: { key: string; at: number } | undefined,
   state: AgentActivityProps,
   now: number,
+  end = false,
 ) {
-  const key = JSON.stringify(state);
-  if (
-    previous &&
-    ((previous.key === key && now - previous.at < 60_000) || now - previous.at < 5000)
-  )
-    return null;
-  return {
-    key,
-    at: now,
-    event: state.activeCount === 0 ? ("end" as const) : ("update" as const),
-  };
+  const key = JSON.stringify([end, state]);
+  // An ended activity is gone on the phone; repeating the end only wastes APNs budget.
+  if (previous?.key === key && (end || now - previous.at < 60_000)) return null;
+  if (previous && now - previous.at < 5000) return null;
+  return { key, at: now, event: end ? ("end" as const) : ("update" as const) };
 }
 export function activityPayload(state: AgentActivityProps, event: "update" | "end", now: number) {
   const timestamp = Math.floor(now / 1000);
@@ -139,29 +134,44 @@ export function activityPayload(state: AgentActivityProps, event: "update" | "en
   };
 }
 
+// A short disconnect (e.g. a host update) keeps its last rows; a longer one stops counting.
+const DISCONNECT_GRACE_MS = 120_000;
+const STARTUP_GRACE_MS = 30_000;
+const IDLE_END_MS = 300_000;
+
 export class ActivityLifecycle {
   readonly shells = new Map<EnvironmentId, ReadonlyMap<string, OrchestrationV2ThreadShell>>();
-  private readonly connected = new Set<EnvironmentId>();
+  private readonly disconnectedAt = new Map<EnvironmentId, number>();
   private idleSince: number | undefined;
-  constructor(private readonly environments: ReadonlyArray<EnvironmentId>) {}
+  constructor(
+    private readonly environments: ReadonlyArray<EnvironmentId>,
+    private readonly startedAt: number,
+  ) {}
   observe(id: EnvironmentId, threads: ReadonlyMap<string, OrchestrationV2ThreadShell>) {
     this.shells.set(id, threads);
-    this.connected.add(id);
+    this.disconnectedAt.delete(id);
   }
-  disconnect(id: EnvironmentId) {
-    this.connected.delete(id);
-    this.idleSince = undefined;
+  disconnect(id: EnvironmentId, now: number) {
+    if (!this.disconnectedAt.has(id)) this.disconnectedAt.set(id, now);
   }
   current(now: number) {
-    const state = aggregateActivity(this.shells);
-    const complete = this.environments.every((id) => this.connected.has(id));
-    if (!complete) {
-      this.idleSince = undefined;
-      return { state, deliver: false };
-    }
+    const visible = new Map(
+      [...this.shells].filter(([id]) => {
+        const since = this.disconnectedAt.get(id);
+        return since === undefined || now - since < DISCONNECT_GRACE_MS;
+      }),
+    );
+    const state = aggregateActivity(visible);
+    const ready =
+      now - this.startedAt >= STARTUP_GRACE_MS ||
+      this.environments.every((id) => this.shells.has(id));
     if (state.activeCount > 0) this.idleSince = undefined;
     else this.idleSince ??= now;
-    return { state, deliver: state.activeCount > 0 || now - this.idleSince! >= 300_000 };
+    return {
+      state,
+      deliver: ready,
+      end: state.activeCount === 0 && now - this.idleSince! >= IDLE_END_MS,
+    };
   }
 }
 

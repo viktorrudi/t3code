@@ -120,6 +120,7 @@ async function main() {
     const state = await readHubState(statePath);
     const activityLifecycle = new ActivityLifecycle(
       config.environments.map((environment) => environment.environmentId),
+      Date.now(),
     );
     const activitySent = new Map<string, { key: string; at: number }>();
     let activityRetry: { failures: number; until: number } | undefined;
@@ -288,6 +289,7 @@ async function main() {
               activitySent.get(activity.token),
               snapshot.state,
               Date.now(),
+              snapshot.end,
             );
             if (!delivery) continue;
             const result = await sendActivity(
@@ -384,7 +386,7 @@ async function main() {
           health.environments[index]!.connected = false;
         } finally {
           health.environments[index]!.connected = false;
-          activityLifecycle.disconnect(environment.environmentId);
+          activityLifecycle.disconnect(environment.environmentId, Date.now());
         }
         if (!shutdown.signal.aborted)
           await new Promise<void>((resolve) => {

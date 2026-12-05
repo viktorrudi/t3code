@@ -65,15 +65,18 @@ it("aggregates environments, prioritizes needs input, bounds rows and keeps only
   expect(aggregateActivity(environments).activities).toHaveLength(0);
 });
 
-it("coalesces updates, skips unchanged state and ends idle activities with Expo's content state", () => {
+it("coalesces updates, shows idle state as an update and sends a single end", () => {
   const idle = aggregateActivity(new Map());
   const first = activityDelivery(undefined, idle, 10_000)!;
-  expect(first.event).toBe("end");
+  expect(first.event).toBe("update");
   expect(activityDelivery(first, idle, 20_000)).toBeNull();
-  expect(activityDelivery(first, idle, 70_000)?.event).toBe("end");
+  expect(activityDelivery(first, idle, 70_000)?.event).toBe("update");
   const changed = { ...idle, personalSummary: "changed" };
   expect(activityDelivery(first, changed, 14_999)).toBeNull();
-  expect(activityDelivery(first, changed, 15_000)?.event).toBe("end");
+  expect(activityDelivery(first, changed, 15_000)?.event).toBe("update");
+  const ended = activityDelivery(first, idle, 15_000, true)!;
+  expect(ended.event).toBe("end");
+  expect(activityDelivery(ended, idle, 1_000_000, true)).toBeNull();
   expect(activityPayload(idle, "end", 15_000).aps).toMatchObject({
     timestamp: 15,
     event: "end",
@@ -122,7 +125,9 @@ it("reads old hub state without activity tokens and persists registrations acros
     await writePrivateJson(file, state);
     const restored = await readHubState(file);
     expect(restored.activities).toEqual(state.activities);
-    expect(activityDelivery(undefined, aggregateActivity(new Map()), 1000)?.event).toBe("end");
+    expect(activityDelivery(undefined, aggregateActivity(new Map()), 1000, true)?.event).toBe(
+      "end",
+    );
     registerActivity(restored, "phone", { token: null });
     expect(restored.activities).toEqual([]);
     expect(restored.devices).toEqual(old.devices);
@@ -131,21 +136,28 @@ it("reads old hub state without activity tokens and persists registrations acros
   }
 });
 
-it("retains shells across disconnects and never ends with an environment down at startup", () => {
+it("keeps updating while an environment is down and ends only after five idle minutes", () => {
   const one = EnvironmentId.make("one");
   const two = EnvironmentId.make("two");
-  const lifecycle = new ActivityLifecycle([one, two]);
-  lifecycle.observe(one, new Map());
-  expect(lifecycle.current(1_000_000).deliver).toBe(false);
+  const lifecycle = new ActivityLifecycle([one, two], 0);
   const running = makeRawThreadShell({ status: "running", latestRunId: RunId.make("run") });
+  lifecycle.observe(one, new Map([[running.id, running]]));
+  // Startup waits briefly for every environment, then proceeds without the missing one.
+  expect(lifecycle.current(29_999).deliver).toBe(false);
+  expect(lifecycle.current(30_000)).toMatchObject({ deliver: true, end: false });
   lifecycle.observe(two, new Map([[running.id, running]]));
-  expect(lifecycle.current(1_000_000).deliver).toBe(true);
-  lifecycle.disconnect(two);
-  expect(lifecycle.current(2_000_000)).toMatchObject({ deliver: false, state: { activeCount: 1 } });
-  lifecycle.observe(two, new Map());
-  expect(lifecycle.current(3_000_000).deliver).toBe(false);
-  expect(lifecycle.current(3_299_999).deliver).toBe(false);
-  expect(lifecycle.current(3_300_000).deliver).toBe(true);
+  expect(lifecycle.current(40_000).state.activeCount).toBe(2);
+  // A short disconnect keeps the last rows; a long one drops them from the aggregate.
+  lifecycle.disconnect(two, 50_000);
+  expect(lifecycle.current(169_999).state.activeCount).toBe(2);
+  expect(lifecycle.current(170_000)).toMatchObject({ deliver: true, state: { activeCount: 1 } });
+  // Finishing work stays visible as an update until the idle grace passes.
+  lifecycle.observe(one, new Map());
+  expect(lifecycle.current(200_000)).toMatchObject({ deliver: true, end: false });
+  expect(lifecycle.current(499_999).end).toBe(false);
+  expect(lifecycle.current(500_000).end).toBe(true);
+  lifecycle.observe(two, new Map([[running.id, running]]));
+  expect(lifecycle.current(510_000)).toMatchObject({ end: false, state: { activeCount: 1 } });
 });
 
 it("bounds Unicode payloads and distinguishes permanent tokens from configuration failures", () => {
