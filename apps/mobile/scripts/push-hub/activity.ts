@@ -51,7 +51,12 @@ export function aggregateActivity(
         continue;
       rows.push({
         ...state,
-        threadTitle: state.threadTitle.slice(0, 60),
+        threadTitle: Array.from(
+          new Intl.Segmenter().segment(state.threadTitle),
+          (part) => part.segment,
+        )
+          .slice(0, 60)
+          .join(""),
         projectTitle: "",
         modelTitle: "",
         status:
@@ -77,11 +82,12 @@ export function aggregateActivity(
       a.threadId.localeCompare(b.threadId),
   );
   return {
+    personalFork: true,
     urlScheme: "t3code-personal",
     title: "Agent activity",
     subtitle: "",
     activeCount: running + needsYou,
-    personalSummary: `${running} agents running, ${needsYou} need you`,
+    personalSummary: `${running} ${running === 1 ? "agent" : "agents"} running, ${needsYou} need you`,
     updatedAt: "",
     activities: rows.slice(0, 4),
   };
@@ -101,18 +107,78 @@ export function activityDelivery(
   return {
     key,
     at: now,
-    event: state.activities.length === 0 ? ("end" as const) : ("update" as const),
+    event: state.activeCount === 0 ? ("end" as const) : ("update" as const),
   };
 }
 export function activityPayload(state: AgentActivityProps, event: "update" | "end", now: number) {
   const timestamp = Math.floor(now / 1000);
+  const bounded = { ...state, activities: [...state.activities] };
+  while (
+    Buffer.byteLength(
+      JSON.stringify({
+        aps: {
+          timestamp,
+          event,
+          "content-state": { name: "AgentActivity", props: JSON.stringify(bounded) },
+          "stale-date": timestamp + 120,
+          "dismissal-date": timestamp,
+        },
+      }),
+    ) > 4096 &&
+    bounded.activities.length > 0
+  )
+    bounded.activities.pop();
   return {
     aps: {
       timestamp,
       event,
-      "content-state": { name: "AgentActivity", props: JSON.stringify(state) },
+      "content-state": { name: "AgentActivity", props: JSON.stringify(bounded) },
       "stale-date": timestamp + 120,
       ...(event === "end" ? { "dismissal-date": timestamp } : {}),
     },
   };
+}
+
+export class ActivityLifecycle {
+  readonly shells = new Map<EnvironmentId, ReadonlyMap<string, OrchestrationV2ThreadShell>>();
+  private readonly connected = new Set<EnvironmentId>();
+  private idleSince: number | undefined;
+  constructor(private readonly environments: ReadonlyArray<EnvironmentId>) {}
+  observe(id: EnvironmentId, threads: ReadonlyMap<string, OrchestrationV2ThreadShell>) {
+    this.shells.set(id, threads);
+    this.connected.add(id);
+  }
+  disconnect(id: EnvironmentId) {
+    this.connected.delete(id);
+    this.idleSince = undefined;
+  }
+  current(now: number) {
+    const state = aggregateActivity(this.shells);
+    const complete = this.environments.every((id) => this.connected.has(id));
+    if (!complete) {
+      this.idleSince = undefined;
+      return { state, deliver: false };
+    }
+    if (state.activeCount > 0) this.idleSince = undefined;
+    else this.idleSince ??= now;
+    return { state, deliver: state.activeCount > 0 || now - this.idleSince! >= 300_000 };
+  }
+}
+
+export function invalidActivityToken(result: { status: number; reason?: string }) {
+  return (
+    result.status === 410 ||
+    (result.status === 400 &&
+      (result.reason === "BadDeviceToken" || result.reason === "DeviceTokenNotForTopic"))
+  );
+}
+
+export function activityBackoff(
+  previous: { failures: number; until: number } | undefined,
+  result: { status: number; reason?: string },
+  now: number,
+) {
+  if (result.status !== 403 && result.reason !== "TopicDisallowed") return undefined;
+  const failures = (previous?.failures ?? 0) + 1;
+  return { failures, until: now + Math.min(3_600_000, 30_000 * 2 ** Math.min(failures - 1, 7)) };
 }

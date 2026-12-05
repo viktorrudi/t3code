@@ -2,7 +2,14 @@ import { expect, it } from "vite-plus/test";
 import { EnvironmentId, RunId, ThreadId, RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { makeRawThreadShell } from "../../src/test-fixtures";
-import { aggregateActivity, activityDelivery, activityPayload } from "./activity";
+import {
+  ActivityLifecycle,
+  activityBackoff,
+  invalidActivityToken,
+  aggregateActivity,
+  activityDelivery,
+  activityPayload,
+} from "./activity";
 import { registerActivity, invalidateActivity } from "./api";
 import type { HubState } from "./store";
 
@@ -27,6 +34,7 @@ it("aggregates environments, prioritizes needs input, bounds rows and keeps only
     "Working",
     "Done",
   ]);
+  expect(aggregateActivity(environments).personalSummary).toBe("1 agent running, 0 need you");
   expect(activityDelivery(undefined, aggregateActivity(environments), 10_000)?.event).toBe(
     "update",
   );
@@ -119,4 +127,42 @@ it("reads old hub state without activity tokens and persists registrations acros
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
+});
+
+it("retains shells across disconnects and never ends with an environment down at startup", () => {
+  const one = EnvironmentId.make("one");
+  const two = EnvironmentId.make("two");
+  const lifecycle = new ActivityLifecycle([one, two]);
+  lifecycle.observe(one, new Map());
+  expect(lifecycle.current(1_000_000).deliver).toBe(false);
+  const running = makeRawThreadShell({ status: "running", latestRunId: RunId.make("run") });
+  lifecycle.observe(two, new Map([[running.id, running]]));
+  expect(lifecycle.current(1_000_000).deliver).toBe(true);
+  lifecycle.disconnect(two);
+  expect(lifecycle.current(2_000_000)).toMatchObject({ deliver: false, state: { activeCount: 1 } });
+  lifecycle.observe(two, new Map());
+  expect(lifecycle.current(3_000_000).deliver).toBe(false);
+  expect(lifecycle.current(3_299_999).deliver).toBe(false);
+  expect(lifecycle.current(3_300_000).deliver).toBe(true);
+});
+
+it("bounds Unicode payloads and distinguishes permanent tokens from configuration failures", () => {
+  const idle = aggregateActivity(new Map());
+  const row = { threadTitle: "👩🏽‍💻".repeat(5000) } as never;
+  expect(
+    Buffer.byteLength(
+      JSON.stringify(
+        activityPayload({ ...idle, activities: [row, row, row, row] }, "update", 1000),
+      ),
+    ),
+  ).toBeLessThanOrEqual(4096);
+  expect(invalidActivityToken({ status: 400, reason: "DeviceTokenNotForTopic" })).toBe(true);
+  expect(invalidActivityToken({ status: 410 })).toBe(true);
+  expect(invalidActivityToken({ status: 403 })).toBe(false);
+  const first = activityBackoff(undefined, { status: 403 }, 0)!;
+  expect(first.until).toBe(30_000);
+  expect(activityBackoff(first, { status: 400, reason: "TopicDisallowed" }, 30_000)?.until).toBe(
+    90_000,
+  );
+  expect(activityBackoff(first, { status: 200 }, 30_000)).toBeUndefined();
 });

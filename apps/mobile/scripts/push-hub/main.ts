@@ -12,7 +12,13 @@ import {
   matchesCredential,
   registerDevice,
 } from "./api.ts";
-import { aggregateActivity, activityDelivery, activityPayload } from "./activity.ts";
+import {
+  ActivityLifecycle,
+  activityBackoff,
+  invalidActivityToken,
+  activityDelivery,
+  activityPayload,
+} from "./activity.ts";
 import { makeApnsActivitySender, makeApnsSender } from "./apns.ts";
 import { prepareDelivery, finishDelivery } from "./delivery.ts";
 import { pairEnvironment, watchEnvironment } from "./environment.ts";
@@ -112,12 +118,11 @@ async function main() {
   {
     if (config.environments.length === 0) throw new Error("Configure at least one environment");
     const state = await readHubState(statePath);
-    const activityShells = new Map<
-      EnvironmentId,
-      ReadonlyMap<string, OrchestrationV2ThreadShell>
-    >();
+    const activityLifecycle = new ActivityLifecycle(
+      config.environments.map((environment) => environment.environmentId),
+    );
     const activitySent = new Map<string, { key: string; at: number }>();
-    const startedAt = Date.now();
+    let activityRetry: { failures: number; until: number } | undefined;
     const health = {
       environments: config.environments.map((environment) => ({
         environmentId: environment.environmentId,
@@ -209,9 +214,12 @@ async function main() {
               state.activities = previous;
               throw error;
             }
-            response
-              .writeHead(200, { "Content-Type": "application/json" })
-              .end(JSON.stringify(health));
+            response.writeHead(200, { "Content-Type": "application/json" }).end(
+              JSON.stringify({
+                ...health,
+                activityBusy: activityLifecycle.current(Date.now()).state.activeCount > 0,
+              }),
+            );
           } else if (device && request.method === "DELETE" && request.url === "/register") {
             const previousDevices = state.devices;
             const previousPending = state.pending;
@@ -272,43 +280,37 @@ async function main() {
             await persist();
           });
         }
-        if (
-          state.activities?.length &&
-          (health.environments.every((environment) => environment.connected) ||
-            Date.now() - startedAt >= 30_000)
-        ) {
-          await transact(async () => {
-            const tokens = new Set(state.activities?.map((activity) => activity.token));
-            for (const token of activitySent.keys())
-              if (!tokens.has(token)) activitySent.delete(token);
-            const aggregate = aggregateActivity(activityShells);
-            for (const activity of state.activities ?? []) {
-              const delivery = activityDelivery(
-                activitySent.get(activity.token),
-                aggregate,
-                Date.now(),
-              );
-              if (!delivery) continue;
-              // Failed attempts are throttled too, but remain eligible for reconciliation.
-              const result = await sendActivity(
-                activity.token,
-                activityPayload(aggregate, delivery.event, delivery.at),
-              ).catch(() => ({ status: 503, reason: "TransportUnavailable" }));
-              activitySent.set(activity.token, {
-                key: result.status === 200 ? delivery.key : "",
-                at: delivery.at,
-              });
-              if (
-                result.status === 410 ||
-                result.reason === "BadDeviceToken" ||
-                (result.status === 200 && delivery.event === "end")
-              ) {
+        const snapshot = activityLifecycle.current(Date.now());
+        if (snapshot.deliver && (!activityRetry || Date.now() >= activityRetry.until)) {
+          const activities = await transact(async () => [...(state.activities ?? [])]);
+          for (const activity of activities) {
+            const delivery = activityDelivery(
+              activitySent.get(activity.token),
+              snapshot.state,
+              Date.now(),
+            );
+            if (!delivery) continue;
+            const result = await sendActivity(
+              activity.token,
+              activityPayload(snapshot.state, delivery.event, delivery.at),
+            ).catch(() => ({ status: 503, reason: "TransportUnavailable" }));
+            const retry = activityBackoff(activityRetry, result, Date.now());
+            if (retry && !activityRetry)
+              console.error("Live Activity APNs configuration rejected; backing off.");
+            activityRetry = retry;
+            activitySent.set(activity.token, {
+              key: result.status === 200 ? delivery.key : "",
+              at: delivery.at,
+            });
+            if (invalidActivityToken(result)) {
+              await transact(async () => {
                 invalidateActivity(state, activity.token);
                 activitySent.delete(activity.token);
                 await persist();
-              }
+              });
             }
-          });
+            if (activityRetry) break;
+          }
         }
         if (Date.now() - lastHealthWrite >= 30_000) {
           await writePrivateJson(NodePath.join(config.directory, "health.json"), {
@@ -339,7 +341,7 @@ async function main() {
               if (item.kind === "snapshot") initialized = true;
               if (!initialized) return;
               health.environments[index]!.connected = true;
-              activityShells.set(environment.environmentId, threads);
+              activityLifecycle.observe(environment.environmentId, threads);
               const candidates = notificationCandidates(
                 environment.environmentId,
                 threads,
@@ -382,7 +384,7 @@ async function main() {
           health.environments[index]!.connected = false;
         } finally {
           health.environments[index]!.connected = false;
-          activityShells.delete(environment.environmentId);
+          activityLifecycle.disconnect(environment.environmentId);
         }
         if (!shutdown.signal.aborted)
           await new Promise<void>((resolve) => {

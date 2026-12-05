@@ -278,3 +278,5 @@ vp run eas:android:dev
 vp run eas:android:preview:dev
 vp run eas:android:preview
 ```
+
+Without push-to-start, work that begins while the app is backgrounded and no Live Activity is live appears at the next foreground. The personal hub waits five minutes after all environments become idle before ending an activity.
