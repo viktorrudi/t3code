@@ -140,6 +140,16 @@ read-only pairing session. The production APNs key stays on that Mac. Phone
 alerts require the TestFlight build; the direct-device build uses development
 signing and does not register with the production hub.
 
+The personal app's **Live Activity** setting is off by default. Connect notifications,
+then enable it while the app is open. The hub combines paired environments into
+one card with up to four rows. A completed run remains unread until its shell's
+`lastVisitedAt` reaches `latestRunCompletedAt`; a missing visit counts as unread.
+Disconnected environments contribute no rows. The hub refreshes unchanged cards
+every minute to renew their two-minute stale date and ends the card when no rows
+remain. Reopening the app starts another card when the setting is enabled.
+Deploy the updated hub before shipping the phone toggle. Existing alert devices
+and alert delivery keep their current behavior without activity registrations.
+
 Build the hub with `cd apps/mobile/scripts/push-hub && vp pack`. Copy the resulting
 `.t3/push-hub/main.mjs` to the hub's private directory outside the repository.
 Use Node 24 or newer. Its `config.json` specifies `directory`, `publicOrigin`,

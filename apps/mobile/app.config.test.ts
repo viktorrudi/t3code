@@ -106,7 +106,7 @@ it.each([
   ]);
   expect(config.plugins).toContainEqual([
     "expo-widgets",
-    expect.objectContaining({ enablePushNotifications: false }),
+    expect.objectContaining({ enablePushNotifications: variant === "production" }),
   ]);
   expect(config.plugins).toContain("./plugins/withPersonalWatch.cjs");
   expect(config.updates).toEqual({ enabled: false });
