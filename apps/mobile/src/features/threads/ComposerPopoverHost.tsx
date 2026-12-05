@@ -7,6 +7,7 @@ type ComposerPopoverHostValue = {
   readonly hostRef: RefObject<ViewInstance | null>;
   readonly setContent: (content: ReactNode) => void;
   readonly layoutVersion: number;
+  readonly availableHeight?: number;
   readonly popoverHeight: SharedValue<number>;
 };
 
@@ -20,13 +21,20 @@ export function useComposerPopoverHost() {
 export function ComposerPopoverHost(props: {
   readonly hidden: boolean;
   readonly inFlow?: boolean;
+  readonly availableHeight?: number;
   readonly popoverHeight: SharedValue<number>;
   readonly children: ReactNode;
 }) {
   const hostRef = useRef<ViewInstance>(null);
   const [content, setContent] = useState<ReactNode>(null);
   const [layoutVersion, setLayoutVersion] = useState(0);
-  const value = { hostRef, setContent, layoutVersion, popoverHeight: props.popoverHeight };
+  const value = {
+    hostRef,
+    setContent,
+    layoutVersion,
+    popoverHeight: props.popoverHeight,
+    availableHeight: props.availableHeight,
+  };
 
   return (
     <ComposerPopoverHostContext.Provider value={value}>

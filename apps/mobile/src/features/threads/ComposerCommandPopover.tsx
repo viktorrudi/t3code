@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
@@ -18,6 +19,7 @@ import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-n
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
+import { useComposerPopoverHost } from "./ComposerPopoverHost";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { ProviderIcon } from "../../components/ProviderIcon";
@@ -194,6 +196,7 @@ const CommandRow = memo(function CommandRow(props: {
   readonly isSlashSkill: boolean;
 }) {
   const iconName = itemIcon(props.item);
+  const twoLines = props.item.type === "skill" && Constants.expoConfig?.extra?.iosFork === true;
 
   return (
     <Pressable
@@ -223,27 +226,34 @@ const CommandRow = memo(function CommandRow(props: {
           type="monochrome"
         />
       ) : null}
-      <Text
-        className={cn(
-          "shrink-0 text-base font-t3-medium text-foreground",
-          props.item.type === "thread" && "max-w-[45%]",
-        )}
-        numberOfLines={1}
-      >
-        {props.isSlashSkill && props.item.type === "skill" ? (
-          <>
-            <Text className="text-foreground-muted">skill:</Text>
-            {props.item.skill.name}
-          </>
-        ) : (
-          props.item.label
-        )}
-      </Text>
-      {props.item.description ? (
-        <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-          {props.item.description}
+      <View className={twoLines ? "min-w-0 flex-1" : "min-w-0 flex-1 flex-row items-center gap-2"}>
+        <Text
+          ellipsizeMode="tail"
+          className={cn(
+            "shrink text-base font-t3-medium text-foreground",
+            props.item.type === "thread" && "max-w-[45%]",
+          )}
+          numberOfLines={1}
+        >
+          {props.isSlashSkill && props.item.type === "skill" ? (
+            <>
+              <Text className="text-foreground-muted">skill:</Text>
+              {props.item.skill.name}
+            </>
+          ) : (
+            props.item.label
+          )}
         </Text>
-      ) : null}
+        {props.item.description ? (
+          <Text
+            className={cn("min-w-0 text-xs text-foreground-muted", !twoLines && "flex-1")}
+            ellipsizeMode="tail"
+            numberOfLines={1}
+          >
+            {props.item.description}
+          </Text>
+        ) : null}
+      </View>
     </Pressable>
   );
 });
@@ -252,10 +262,17 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
   props: ComposerCommandPopoverProps,
 ) {
   const m = useMessages();
+  const host = useComposerPopoverHost();
   const label = groupLabel(props.triggerKind, props.items, m);
 
   return (
-    <PopoverSurface>
+    <PopoverSurface
+      style={
+        Constants.expoConfig?.extra?.iosFork === true
+          ? { maxHeight: Math.min(180, host?.availableHeight ?? 180) }
+          : undefined
+      }
+    >
       {label ? (
         <View className="px-3.5 pt-2.5 pb-1">
           <Text className="text-3xs font-t3-bold tracking-[0.8px] uppercase text-foreground-muted">
@@ -265,7 +282,7 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
       ) : null}
       {props.items.length > 0 ? (
         <ScrollView
-          className="max-h-[180px]"
+          className={Constants.expoConfig?.extra?.iosFork === true ? "shrink" : "max-h-[180px]"}
           keyboardShouldPersistTaps="always"
           showsVerticalScrollIndicator={false}
         >

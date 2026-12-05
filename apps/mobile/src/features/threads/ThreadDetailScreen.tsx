@@ -1642,6 +1642,7 @@ function ThreadDetailBody(
           <ComposerPopoverHost
             hidden={composerSlotHidden}
             popoverHeight={composerPopoverHeight}
+            availableHeight={Math.max(0, draftViewportHeight - composerOverlapHeight - 8)}
             inFlow={questionInFlow}
           >
             {/* The fixed sticky host gives this bottom-anchored child a stable
