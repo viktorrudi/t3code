@@ -118,6 +118,7 @@ interface NativeComposerEditorProps extends ViewProps {
   readonly onComposerPasteText?: (event: NativePasteTextEvent) => void;
   readonly onComposerFocus?: () => void;
   readonly onComposerBlur?: () => void;
+  readonly onReturnCaptured?: () => void;
   readonly onComposerSubmit?: (event: NativeSyntheticEvent<{ alternate: boolean }>) => void;
   readonly onComposerContentSizeChange?: (
     event: NativeSyntheticEvent<{ readonly width: number; readonly height: number }>,
@@ -423,6 +424,7 @@ export function ComposerEditor({
           ? undefined
           : (event) => onContentSizeChange(event.nativeEvent)
       }
+      onReturnCaptured={props.onReturnCaptured}
       onComposerSubmit={
         onSubmit === undefined
           ? undefined

@@ -993,7 +993,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     composerMenu.trigger !== null &&
                     composerMenu.items.length > 0
                   }
-                  onSubmit={(alternate) => {
+                  onReturnCaptured={() => {
+                    if (isSubmissionLocked) return;
                     const defaultItem = composerMenu.items[0];
                     if (
                       Constants.expoConfig?.extra?.iosFork === true &&
@@ -1003,6 +1004,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       composerMenu.onSelect(defaultItem);
                       return;
                     }
+                    const insertion = replaceTextSelection({
+                      value: draftMessage,
+                      selection: composerMenu.selection,
+                      text: "\n",
+                    });
+                    props.onChangeDraftMessage(insertion.value);
+                    composerMenu.onSelectionChange({
+                      start: insertion.cursor,
+                      end: insertion.cursor,
+                    });
+                  }}
+                  onSubmit={(alternate) => {
                     void handleSend(
                       alternate && sendPresentation.alternate !== null
                         ? sendPresentation.alternate

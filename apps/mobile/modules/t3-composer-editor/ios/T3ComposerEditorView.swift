@@ -506,6 +506,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   let onComposerSelectionChange = EventDispatcher()
   let onComposerFocus = EventDispatcher()
   let onComposerBlur = EventDispatcher()
+  let onReturnCaptured = EventDispatcher()
   let onComposerSubmit = EventDispatcher()
   let onComposerPasteImages = EventDispatcher()
   let onComposerContextPress = EventDispatcher()
@@ -899,7 +900,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   ) -> Bool {
     restoreBaseTypingAttributes()
     if captureReturn && text == "\n" && !isReadOnly && textView.markedTextRange == nil {
-      onComposerSubmit(["alternate": false])
+      onReturnCaptured([:])
       return false
     }
     return !isReadOnly

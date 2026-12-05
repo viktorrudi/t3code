@@ -120,6 +120,7 @@ public class T3ComposerEditorModule: Module {
         "onComposerFocus",
         "onComposerBlur",
         "onComposerSubmit",
+        "onReturnCaptured",
         "onComposerPasteImages",
         "onComposerContextPress",
         "onComposerPasteContext",
