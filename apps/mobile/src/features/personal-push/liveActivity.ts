@@ -10,14 +10,18 @@ import {
   startAgentLiveActivity,
 } from "../agent-awareness/agentLiveActivity";
 
-let observedId: string | null = null;
-let subscription: { remove(): void } | undefined;
 let startSubscription: { remove(): void } | undefined;
 export function personalLiveActivityEnabled() {
   const preferences = appAtomRegistry.get(mobilePreferencesAtom);
   return (
     AsyncResult.isSuccess(preferences) && preferences.value.personalLiveActivityEnabled === true
   );
+}
+export async function loadPersonalLiveActivityEnabled() {
+  await Effect.runPromise(
+    AtomRegistry.getResult(appAtomRegistry, mobilePreferencesAtom, { suspendOnWaiting: true }),
+  );
+  return personalLiveActivityEnabled();
 }
 export async function savePersonalLiveActivityEnabled(enabled: boolean) {
   await Effect.runPromise(
@@ -28,15 +32,9 @@ export async function syncPersonalLiveActivity(
   register: (token: string | null) => Promise<boolean | void>,
   registerStart: (token: string | null) => Promise<void> = async () => {},
 ) {
-  await Effect.runPromise(
-    AtomRegistry.getResult(appAtomRegistry, mobilePreferencesAtom, { suspendOnWaiting: true }),
-  );
-  if (!personalLiveActivityEnabled()) {
-    subscription?.remove();
-    subscription = undefined;
+  if (!(await loadPersonalLiveActivityEnabled())) {
     startSubscription?.remove();
     startSubscription = undefined;
-    observedId = null;
     for (const activity of getAgentLiveActivities()) await activity.end("immediate");
     await register(null);
     await registerStart(null);
@@ -71,13 +69,7 @@ export async function syncPersonalLiveActivity(
     throw new Error("liveActivityUnavailable");
   }
   if (!activity) throw new Error("liveActivityUnavailable");
-  if (observedId !== activity.getId()) {
-    subscription?.remove();
-    observedId = activity.getId();
-    subscription = activity.addPushTokenListener(({ pushToken }) => {
-      if (pushToken && personalLiveActivityEnabled()) void register(pushToken).catch(() => {});
-    });
-  }
+  // Later token rotations arrive through the app-wide listener in registration.
   const token = await activity.getPushToken();
   if (token) await register(token);
 }

@@ -19,3 +19,9 @@ export function addAgentLiveActivityStartTokenListener(_listener: (token: string
 } {
   return { remove() {} };
 }
+
+export function addAgentLiveActivityPushTokenListener(_listener: (token: string) => void): {
+  remove(): void;
+} {
+  return { remove() {} };
+}

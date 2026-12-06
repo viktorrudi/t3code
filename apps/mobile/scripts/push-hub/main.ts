@@ -349,7 +349,7 @@ async function main() {
             }
             if (activityRetry) break;
           }
-          if (!snapshot.end && !activityRetry) {
+          if (snapshot.state.activities.length > 0 && !activityRetry) {
             for (const start of starts) {
               if (
                 startedFor.has(start.deviceId) ||

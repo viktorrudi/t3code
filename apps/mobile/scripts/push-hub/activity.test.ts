@@ -204,7 +204,7 @@ it("reads old hub state without activity tokens and persists registrations acros
   }
 });
 
-it("keeps rows through a short disconnect and ends as soon as nothing is left to show", () => {
+it("keeps rows through a short disconnect and ends once nothing is left to show", () => {
   const one = EnvironmentId.make("one");
   const two = EnvironmentId.make("two");
   const lifecycle = new ActivityLifecycle([one, two], 0);
@@ -221,9 +221,14 @@ it("keeps rows through a short disconnect and ends as soon as nothing is left to
   expect(lifecycle.current(169_999).state.activeCount).toBe(2);
   expect(lifecycle.current(170_000)).toMatchObject({ deliver: true, state: { activeCount: 1 } });
   lifecycle.observe(one, new Map());
-  expect(lifecycle.current(200_000)).toMatchObject({ deliver: true, end: true });
+  // A brief gap, such as a compaction between turns, keeps the card instead of restarting it.
+  expect(lifecycle.current(200_000)).toMatchObject({ deliver: true, end: false });
   lifecycle.observe(two, new Map([[running.id, running]]));
-  expect(lifecycle.current(210_000)).toMatchObject({ end: false, state: { activeCount: 1 } });
+  expect(lifecycle.current(205_000)).toMatchObject({ end: false, state: { activeCount: 1 } });
+  lifecycle.observe(two, new Map());
+  expect(lifecycle.current(210_000).end).toBe(false);
+  expect(lifecycle.current(224_999).end).toBe(false);
+  expect(lifecycle.current(225_000).end).toBe(true);
 });
 
 it("starts a card by push with the attributes iOS needs", () => {

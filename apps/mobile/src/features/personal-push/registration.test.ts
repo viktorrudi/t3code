@@ -11,11 +11,16 @@ import {
   refreshPersonalPush,
 } from "./registration";
 import * as Notifications from "expo-notifications";
+import * as agentLiveActivity from "../agent-awareness/agentLiveActivity";
 
 vi.mock("./liveActivity", () => ({
-  personalLiveActivityEnabled: vi.fn(() => false),
+  loadPersonalLiveActivityEnabled: vi.fn(async () => false),
   savePersonalLiveActivityEnabled: vi.fn(),
   syncPersonalLiveActivity: vi.fn(),
+}));
+
+vi.mock("../agent-awareness/agentLiveActivity", () => ({
+  addAgentLiveActivityPushTokenListener: vi.fn(() => ({ remove() {} })),
 }));
 
 vi.mock("expo-constants", () => ({
@@ -77,7 +82,7 @@ it("registers the activity update token separately from the alert token and unre
     }),
   );
   let rotate: ((token: string | null) => Promise<boolean | void>) | undefined;
-  vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(true);
+  vi.mocked(live.loadPersonalLiveActivityEnabled).mockResolvedValue(true);
   vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
     rotate = register;
     await register("b".repeat(64));
@@ -93,10 +98,20 @@ it("registers the activity update token separately from the alert token and unre
     "https://hub.tail123.ts.net/activity",
     { method: "POST", body: JSON.stringify({ token: "b".repeat(64) }) },
   ]);
+  // A card iOS started from a push reports its token while the app stays in the background.
+  const uninstall = installPersonalPushRegistration();
+  vi.mocked(agentLiveActivity.addAgentLiveActivityPushTokenListener).mock.calls.at(-1)?.[0](
+    "e".repeat(64),
+  );
+  await refreshPersonalPush();
+  uninstall();
+  expect(request.mock.calls.map(([, init]) => init?.body)).toContain(
+    JSON.stringify({ token: "e".repeat(64) }),
+  );
   request.mockRejectedValueOnce(new Error("offline"));
   await expect(rotate!("c".repeat(64))).rejects.toThrow("offline");
   expect(getPersonalPushState()).toMatchObject({ error: null, liveActivityError: "connection" });
-  vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(false);
+  vi.mocked(live.loadPersonalLiveActivityEnabled).mockResolvedValue(false);
   vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
     await register(null);
   });
@@ -112,7 +127,7 @@ it("registers the activity update token separately from the alert token and unre
   vi.mocked(live.syncPersonalLiveActivity).mockImplementation(async (register) => {
     await register("b".repeat(64));
   });
-  vi.mocked(live.personalLiveActivityEnabled).mockReturnValue(true);
+  vi.mocked(live.loadPersonalLiveActivityEnabled).mockResolvedValue(true);
   request.mockImplementation(
     async (url) =>
       new Response(JSON.stringify({ environments: [], deliveryError: null }), {

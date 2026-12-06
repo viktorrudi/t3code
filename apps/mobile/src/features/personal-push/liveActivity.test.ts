@@ -30,7 +30,7 @@ vi.mock("../agent-awareness/agentLiveActivity", () => ({
   startAgentLiveActivity: vi.fn(),
 }));
 
-it("defaults off, starts only in foreground, observes token rotation, resumes after end and cleans up on disable", async () => {
+it("defaults off, starts only in foreground, resumes after end and cleans up on disable", async () => {
   appAtomRegistry.set(
     mobilePreferencesAtom as Atom.Writable<
       AsyncResult.AsyncResult<{ personalLiveActivityEnabled: boolean }>
@@ -58,7 +58,6 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
   const pushed = {
     getId: () => "pushed",
     getPushToken: async () => "pushed-token",
-    addPushTokenListener: vi.fn(() => ({ remove: vi.fn() })),
     end: vi.fn(async () => {}),
   };
   vi.mocked(getAgentLiveActivities).mockReturnValueOnce([pushed as never]);
@@ -70,24 +69,15 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
   await syncPersonalLiveActivity(register);
   expect(startAgentLiveActivity).not.toHaveBeenCalled();
   register.mockResolvedValue(true);
-  const remove = vi.fn();
   const activity = {
     getId: () => "activity",
     getPushToken: async () => "initial",
-    addPushTokenListener: vi.fn((_listener: (event: { pushToken: string }) => void) => ({
-      remove,
-    })),
     end: vi.fn(async () => {}),
   };
   vi.mocked(startAgentLiveActivity).mockReturnValue(activity as never);
   AppState.currentState = "active";
   await syncPersonalLiveActivity(register);
   expect(register).toHaveBeenLastCalledWith("initial");
-  const listener = activity.addPushTokenListener.mock.calls[0]?.[0] as unknown as (event: {
-    pushToken: string;
-  }) => void;
-  listener({ pushToken: "rotated" });
-  expect(register).toHaveBeenLastCalledWith("rotated");
   await syncPersonalLiveActivity(register);
   expect(startAgentLiveActivity).toHaveBeenCalledTimes(2);
   vi.mocked(startAgentLiveActivity).mockReturnValueOnce(null as never);
@@ -101,7 +91,6 @@ it("defaults off, starts only in foreground, observes token rotation, resumes af
   );
   await syncPersonalLiveActivity(register, registerStart);
   expect(activity.end).toHaveBeenCalledWith("immediate");
-  expect(remove).toHaveBeenCalled();
   expect(register).toHaveBeenLastCalledWith(null);
   expect(registerStart).toHaveBeenLastCalledWith(null);
   await savePersonalLiveActivityEnabled(false);

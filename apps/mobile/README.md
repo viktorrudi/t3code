@@ -147,9 +147,12 @@ chats or tasks delegated from an open thread) that are working, need you, or
 finished unread. A completed run stays until its shell's `lastVisitedAt` reaches
 `latestRunCompletedAt`, so opening it from any client clears it. Changes go out
 within about a second at high priority; unchanged cards renew their two-minute
-stale date each minute. The hub ends the card as soon as it has no rows and starts
-a new one through the phone's push-to-start token when work appears, even with the
-app closed. A disconnected environment keeps its last rows for two minutes.
+stale date each minute. The hub ends the card after 15 seconds without rows and
+starts a new one through the phone's push-to-start token when work appears, even
+with the app closed. iOS then wakes the app in the background, and the patched
+`expo-widgets` reports the new card's update token; without that token the hub
+cannot update or end the card. A disconnected environment keeps its last rows for
+two minutes.
 **Chat alerts** can be turned off separately; the hub then sends that phone only
 Live Activity updates.
 Deploy the updated hub before shipping the phone toggle. Existing alert devices
@@ -284,4 +287,4 @@ vp run eas:android:preview:dev
 vp run eas:android:preview
 ```
 
-Without push-to-start, work that begins while the app is backgrounded and no Live Activity is live appears at the next foreground. The personal hub waits five minutes after all environments become idle before ending an activity.
+Without push-to-start, work that begins while the app is backgrounded and no Live Activity is live appears at the next foreground.

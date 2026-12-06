@@ -6,8 +6,9 @@ import * as Schema from "effect/Schema";
 import { AppState, Platform } from "react-native";
 import { HubCredential, HubStatus, hubOrigin } from "./protocol";
 
+import { addAgentLiveActivityPushTokenListener } from "../agent-awareness/agentLiveActivity";
 import {
-  personalLiveActivityEnabled,
+  loadPersonalLiveActivityEnabled,
   savePersonalLiveActivityEnabled,
   syncPersonalLiveActivity,
 } from "./liveActivity";
@@ -131,30 +132,30 @@ async function register(credential: HubCredential) {
   update({ error: null, status });
   await syncActivityRegistration();
 }
+function postActivity<T>(
+  body: { token?: string | null; startToken?: string | null },
+  read: (status: HubStatus | null) => T,
+  fallback: T,
+) {
+  const next = activitySerial.then(async () => {
+    const token = body.token ?? body.startToken;
+    if (token && !(await loadPersonalLiveActivityEnabled())) return fallback;
+    const current = await readCredential();
+    return current ? read(await request(current, "POST", body, "/activity")) : fallback;
+  });
+  activitySerial = next.then(
+    () => update({ liveActivityError: null }),
+    () => update({ liveActivityError: "connection" }),
+  );
+  return next;
+}
 async function syncActivityRegistration() {
-  const post = <T>(
-    body: { token?: string | null; startToken?: string | null },
-    read: (status: HubStatus | null) => T,
-    fallback: T,
-  ) => {
-    const next = activitySerial.then(async () => {
-      const token = body.token ?? body.startToken;
-      if (token && !personalLiveActivityEnabled()) return fallback;
-      const current = await readCredential();
-      return current ? read(await request(current, "POST", body, "/activity")) : fallback;
-    });
-    activitySerial = next.then(
-      () => update({ liveActivityError: null }),
-      () => update({ liveActivityError: "connection" }),
-    );
-    return next;
-  };
   try {
     await syncPersonalLiveActivity(
-      (token) => post({ token }, (status) => status?.activityBusy === true, false),
+      (token) => postActivity({ token }, (status) => status?.activityBusy === true, false),
       async (startToken) => {
         if (startToken === knownStartToken) return;
-        await post({ startToken }, () => undefined, undefined);
+        await postActivity({ startToken }, () => undefined, undefined);
         knownStartToken = startToken;
       },
     );
@@ -167,7 +168,7 @@ async function syncActivityRegistration() {
           : "connection",
     });
   }
-  update({ liveActivity: personalLiveActivityEnabled() });
+  update({ liveActivity: await loadPersonalLiveActivityEnabled() });
 }
 export function setPersonalLiveActivity(enabled: boolean) {
   return enqueue(async () => {
@@ -262,6 +263,11 @@ export function installPersonalPushRegistration() {
   const active = AppState.addEventListener("change", (value) => {
     if (value === "active") void refreshPersonalPush();
   });
+  // Registered at launch, so a card iOS starts while the app is in the background still
+  // reports the token the hub needs to update and end it.
+  const activityToken = addAgentLiveActivityPushTokenListener((token) => {
+    void postActivity({ token }, () => undefined, undefined).catch(() => {});
+  });
   const token = Notifications.addPushTokenListener(({ data }) => {
     if (data === knownDeviceToken) return;
     knownDeviceToken = typeof data === "string" ? data : null;
@@ -269,6 +275,7 @@ export function installPersonalPushRegistration() {
   });
   return () => {
     active.remove();
+    activityToken.remove();
     token.remove();
   };
 }

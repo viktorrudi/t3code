@@ -165,10 +165,13 @@ export function activityPayload(
 // A short disconnect (e.g. a host update) keeps its last rows; a longer one stops counting.
 const DISCONNECT_GRACE_MS = 120_000;
 const STARTUP_GRACE_MS = 30_000;
+// Restarting a card needs push-to-start, which alerts; ride out gaps between turns instead.
+const END_GRACE_MS = 15_000;
 
 export class ActivityLifecycle {
   readonly shells = new Map<EnvironmentId, ReadonlyMap<string, OrchestrationV2ThreadShell>>();
   private readonly disconnectedAt = new Map<EnvironmentId, number>();
+  private emptySince: number | undefined;
   constructor(
     private readonly environments: ReadonlyArray<EnvironmentId>,
     private readonly startedAt: number,
@@ -193,10 +196,12 @@ export class ActivityLifecycle {
       this.environments.every((id) => this.shells.has(id));
     // The card shows only while it has rows. Never end on zero observations, e.g. a hub
     // started without network.
+    const empty = state.activities.length === 0 && this.shells.size > 0;
+    this.emptySince = empty ? (this.emptySince ?? now) : undefined;
     return {
       state,
       deliver: ready,
-      end: state.activities.length === 0 && this.shells.size > 0,
+      end: this.emptySince !== undefined && now - this.emptySince >= END_GRACE_MS,
     };
   }
 }
