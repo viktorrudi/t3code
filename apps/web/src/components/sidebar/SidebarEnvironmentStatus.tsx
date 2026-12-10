@@ -33,6 +33,7 @@ import {
   HOST_STATUS_REFRESH_MS,
   HOST_STATUS_STALE_MS,
   sidebarHostMetrics,
+  sidebarMachineStatus,
   sidebarBattery,
   orderSidebarEnvironments,
 } from "@t3tools/client-runtime/environment-status";
@@ -69,10 +70,10 @@ const resourcesAtom = Atom.family((ids: string) =>
 
 function SidebarMachineIcon({
   kind,
-  current,
+  dot,
 }: {
   readonly kind: EnvironmentMachineKind;
-  readonly current: boolean;
+  readonly dot: "warning" | "update" | "current" | null;
 }) {
   return (
     <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
@@ -80,8 +81,13 @@ function SidebarMachineIcon({
         kind={kind}
         className={kind === "server" || kind === "desktop" ? "size-3" : "size-3.5"}
       />
-      {current ? (
-        <span className="absolute -right-0.5 -bottom-0.5 size-1.25 rounded-full bg-primary ring-1 ring-sidebar" />
+      {dot ? (
+        <span
+          className={cn(
+            "absolute -right-0.5 -bottom-0.5 size-1.25 rounded-full ring-1 ring-sidebar",
+            dot === "warning" ? "bg-warning" : dot === "update" ? "bg-success" : "bg-primary",
+          )}
+        />
       ) : null}
     </span>
   );
@@ -125,6 +131,19 @@ function EnvironmentStatus({
     now,
     failed: result?._tag === "Failure",
   });
+  const machineStatus = sidebarMachineStatus({
+    connected,
+    warning: !connected || metrics.stale || result?._tag === "Failure",
+    current,
+    snapshot,
+  });
+  const updateLabel = [
+    machineStatus.updateStatus === "available" ? gt("Software updates available") : "",
+    machineStatus.checkFailed ? gt("Software update check unavailable") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const rebootLabel = machineStatus.rebootRequired ? gt("Restart required") : "";
   const loading = result === undefined || result._tag === "Initial";
   const unavailable = gt("Unavailable");
   const cpu = metrics.cpuPercent === null ? unavailable : `${metrics.cpuPercent}%`;
@@ -133,6 +152,8 @@ function EnvironmentStatus({
   const disconnectedStatus =
     environment.connection.phase === "connecting" ||
     environment.connection.phase === "available" ||
+    environment.connection.phase === "error" ||
+    environment.connection.phase === "unsupported" ||
     environment.connection.awaitingApproval
       ? connectionStatusTitle(environment.connection, messages)
       : gt("Offline");
@@ -171,6 +192,8 @@ function EnvironmentStatus({
         ),
         freshness,
         batteryLabel,
+        updateLabel,
+        rebootLabel,
         snapshot?.scope === "constrained" ? gt("RAM/CPU include environment limits") : "",
       ]
         .filter(Boolean)
@@ -242,7 +265,7 @@ function EnvironmentStatus({
           <span className="flex min-w-0 max-w-full grow basis-auto items-center gap-1.5 group-data-[collapsible=icon]:grow-0">
             <SidebarMachineIcon
               kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-              current={current}
+              dot={machineStatus.dot}
             />
             <span
               aria-hidden="true"
@@ -260,14 +283,6 @@ function EnvironmentStatus({
               >
                 <Battery className="size-3" />
                 {battery.percent}%
-              </span>
-            ) : null}
-            {connected && metrics.stale ? (
-              <span
-                aria-hidden="true"
-                className="text-warning group-data-[collapsible=icon]:hidden"
-              >
-                *
               </span>
             ) : null}
           </span>
@@ -306,9 +321,13 @@ function EnvironmentStatus({
         <TooltipPopup side="right" align="start">
           <div className="grid gap-1 py-1">
             <span className="font-medium">{name}</span>
-            {!connected ? (
-              <span className="text-muted-foreground">{disconnectedStatus}</span>
+            {!connected || freshness ? (
+              <span className="text-muted-foreground">
+                {connected ? freshness : connectionStatusTitle(environment.connection, messages)}
+              </span>
             ) : null}
+            {updateLabel ? <span>{updateLabel}</span> : null}
+            {rebootLabel ? <span>{rebootLabel}</span> : null}
           </div>
         </TooltipPopup>
       </Tooltip>
@@ -340,12 +359,21 @@ function EnvironmentStatus({
                   memoryEmptyLabel={emptyChartLabel(metrics.memoryPercent)}
                 />
               ) : null}
+              {connected && updateLabel ? <span>{updateLabel}</span> : null}
+              {connected && rebootLabel ? (
+                <span className="text-warning">{rebootLabel}</span>
+              ) : null}
               {connected ? (
                 freshness !== "" && !loading ? (
                   <span className="text-warning">{freshness}</span>
                 ) : null
               ) : (
-                <span className="text-warning">{gt("Not connected; power state unknown")}</span>
+                <span className="text-warning">
+                  {gt("Not connected; power state unknown")}
+                  {environment.connection.error
+                    ? ` · ${connectionStatusTitle(environment.connection, messages)}`
+                    : ""}
+                </span>
               )}
             </div>
           </div>
@@ -377,7 +405,7 @@ export function SidebarEnvironmentStatus() {
     getDocumentActivity,
     getDocumentActivity,
   );
-  const visible = activity.visible && (isMobile ? openMobile : state !== "collapsed");
+  const visible = activity.visible && (!isMobile || openMobile);
   const ids = environments
     .filter((environment) => visible && environment.connection.phase === "connected")
     .map((environment) => environment.environmentId)
@@ -432,7 +460,7 @@ export function SidebarEnvironmentStatus() {
     {
       enabled: visible && ids !== "",
       key: "sidebar-host-resources",
-      intervalMs: HOST_STATUS_REFRESH_MS,
+      intervalMs: collapsed ? 15_000 : HOST_STATUS_REFRESH_MS,
       minimumIntervalMs: 1_500,
       refreshWhileIdle: true,
       refreshOnShow: true,

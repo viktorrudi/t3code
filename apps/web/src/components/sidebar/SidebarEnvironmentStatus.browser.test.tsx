@@ -86,6 +86,8 @@ it("polls only visible connected hosts, resumes after reconnect, and exposes det
       ? AsyncResult.fail("Unsupported method")
       : AsyncResult.success({
           sampledAt: 123,
+          softwareUpdates:
+            id === "primary" ? { checkedAt: 100, availableCount: 5, rebootRequired: false } : null,
           ...(id === "legacy-peer"
             ? {}
             : {
@@ -116,6 +118,7 @@ it("polls only visible connected hosts, resumes after reconnect, and exposes det
   );
   const offline = screen.getByLabelText("rudipc: Offline", { exact: true });
   await expect.element(primary).toBeVisible();
+  await expect.element(primary).toHaveAccessibleName(/Software updates available/);
   await expect.element(offline).toBeVisible();
   const group = screen.container.querySelector<HTMLElement>(
     '[aria-label="Environment statistics"]',
@@ -169,6 +172,7 @@ it("polls only visible connected hosts, resumes after reconnect, and exposes det
   await userEvent.keyboard("{Enter}");
   await expect.element(details("rudipc")).not.toBeInTheDocument();
 
+  using _timers = fakeTimers();
   mocks.sidebarState = "collapsed";
   const setOpen = vi.fn();
   mocks.setOpen = setOpen;
@@ -176,10 +180,12 @@ it("polls only visible connected hosts, resumes after reconnect, and exposes det
   await userEvent.click(screen.getByRole("button", { name: /^primary · This computer:/ }));
   expect(setOpen).toHaveBeenCalledWith(true);
   await expect.element(details("primary · This computer")).not.toBeInTheDocument();
-  using _timers = fakeTimers();
   const collapsedCount = reads.mock.calls.length;
   await act(() => vi.advanceTimersByTimeAsync(4_000));
   expect(reads).toHaveBeenCalledTimes(collapsedCount);
+  await act(() => vi.advanceTimersByTimeAsync(11_000));
+  expect(reads.mock.calls.length).toBe(collapsedCount + 3);
+  await expect.element(primary).toHaveAccessibleName(/Software updates available/);
   mocks.sidebarState = "expanded";
   await screen.rerender(ui());
   await act(() => vi.advanceTimersByTimeAsync(200));

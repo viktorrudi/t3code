@@ -5,6 +5,7 @@ import {
   orderSidebarEnvironments,
   sidebarBattery,
   sidebarHostMetrics,
+  sidebarMachineStatus,
 } from "./environmentStatus.ts";
 
 it("uses receipt time for freshness across machines and marks retained failed data stale", () => {
@@ -134,4 +135,62 @@ it("puts this computer first, then connected peers, retaining peer order without
     "local",
   ]);
   expect(environments[0]?.environmentId).toBe("offline");
+});
+
+it("prioritizes warnings over updates and current identity without trusting stale or offline updates", () => {
+  const snapshot: HostResourcesSnapshot = {
+    sampledAt: 1000,
+    cpuUtilization: 0,
+    cpuCount: 1,
+    totalMemoryBytes: 1,
+    availableMemoryBytes: 1,
+    softwareUpdates: { checkedAt: 900, availableCount: 5, rebootRequired: false },
+  };
+  const input = { connected: true, warning: false, current: true, snapshot };
+  expect(sidebarMachineStatus(input)).toMatchObject({ dot: "update", updateStatus: "available" });
+  expect(sidebarMachineStatus({ ...input, warning: true }).dot).toBe("warning");
+  expect(sidebarMachineStatus({ ...input, connected: false })).toMatchObject({
+    dot: "current",
+    updateStatus: null,
+  });
+  expect(
+    sidebarMachineStatus({
+      ...input,
+      snapshot: { ...snapshot, sampledAt: 12 * 60 * 60 * 1000 + 900 },
+    }),
+  ).toMatchObject({ dot: "current", updateStatus: null });
+  expect(
+    sidebarMachineStatus({
+      ...input,
+      snapshot: {
+        ...snapshot,
+        softwareUpdates: { checkedAt: 900, availableCount: 0, rebootRequired: false },
+      },
+    }).dot,
+  ).toBe("current");
+  expect(
+    sidebarMachineStatus({
+      ...input,
+      snapshot: {
+        ...snapshot,
+        softwareUpdates: { checkedAt: 900, availableCount: 0, rebootRequired: true },
+      },
+    }).dot,
+  ).toBe("warning");
+  expect(
+    sidebarMachineStatus({
+      ...input,
+      current: false,
+      snapshot: { ...snapshot, softwareUpdates: null },
+    }).dot,
+  ).toBeNull();
+  expect(
+    sidebarMachineStatus({
+      ...input,
+      snapshot: {
+        ...snapshot,
+        softwareUpdates: { checkedAt: 900, availableCount: null, rebootRequired: false },
+      },
+    }).dot,
+  ).toBe("warning");
 });

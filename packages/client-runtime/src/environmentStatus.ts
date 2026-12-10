@@ -83,3 +83,39 @@ export function orderSidebarEnvironments<
         : 2;
   return [...environments].sort((a, b) => rank(a) - rank(b));
 }
+
+export function sidebarMachineStatus(input: {
+  readonly connected: boolean;
+  readonly warning: boolean;
+  readonly current: boolean;
+  readonly snapshot: HostResourcesSnapshot | null;
+}) {
+  const updates = input.connected ? input.snapshot?.softwareUpdates : null;
+  // Compare host timestamps only with each other, never with the client's clock.
+  const fresh =
+    updates != null &&
+    input.snapshot != null &&
+    input.snapshot.sampledAt - updates.checkedAt < 12 * 60 * 60 * 1000;
+  const updateStatus = !fresh
+    ? null
+    : updates.availableCount === null
+      ? "unavailable"
+      : updates.availableCount > 0
+        ? "available"
+        : "current";
+  const rebootRequired = fresh && updates.rebootRequired;
+  const checkFailed = fresh && (updates.checkFailed === true || updates.availableCount === null);
+  return {
+    updateStatus,
+    rebootRequired,
+    checkFailed,
+    dot:
+      input.warning || rebootRequired || checkFailed
+        ? "warning"
+        : updateStatus === "available"
+          ? "update"
+          : input.current
+            ? "current"
+            : null,
+  } as const;
+}

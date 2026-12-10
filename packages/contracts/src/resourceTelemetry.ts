@@ -25,6 +25,16 @@ export const HostResourcesSnapshot = Schema.Struct({
       }),
     ),
   ),
+  softwareUpdates: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        checkedAt: NonNegativeInt,
+        availableCount: Schema.NullOr(NonNegativeInt),
+        checkFailed: Schema.optional(Schema.Boolean),
+        rebootRequired: Schema.Boolean,
+      }),
+    ),
+  ),
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   cpuCount: NonNegativeInt,

@@ -5,6 +5,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import { readWorkingAgentCount } from "./HostResources.activity.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as HostSoftwareUpdates from "./HostSoftwareUpdates.ts";
 import { parseMacBattery, readLinuxBattery } from "./HostResources.battery.ts";
 import type { HostResourcesSnapshot } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -82,6 +84,7 @@ function cgroupNumber(text: string, pattern: RegExp): number | null {
 }
 
 const make = Effect.fn("makeHostResources")(function* () {
+  const updates = yield* HostSoftwareUpdates.HostSoftwareUpdates;
   const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -226,6 +229,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     ]);
     return {
       battery,
+      softwareUpdates: yield* updates.read,
       disk,
       workingAgentCount,
       scope:
@@ -250,4 +254,6 @@ const make = Effect.fn("makeHostResources")(function* () {
   return HostResources.of({ read: Cache.get(cache, "host") });
 });
 
-export const layer = Layer.effect(HostResources, make());
+export const layer = Layer.effect(HostResources, make()).pipe(
+  Layer.provide(HostSoftwareUpdates.layer.pipe(Layer.provide(ProcessRunner.layer))),
+);
