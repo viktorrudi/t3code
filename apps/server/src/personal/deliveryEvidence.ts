@@ -57,8 +57,21 @@ export function deliveryEvidence(
     (project.stale !== undefined && project.stale !== false);
   const targetMap = entries(entries(targets)[projectKey]);
   const proofs = entries(entries(cache).verify);
-  const proofAt = (sha: string | undefined) =>
-    sha ? parsed(Proof, proofs[`${projectKey}:${first}:${sha}`]) : undefined;
+  // Keys are `PROJECT:release:sha`, optionally suffixed `:<records stamp>` by the daemon.
+  const proofAt = (sha: string | undefined) => {
+    if (!sha) return undefined;
+    const id = `${projectKey}:${first}:${sha}`;
+    return Object.entries(proofs)
+      .filter(([key]) => key === id || key.startsWith(`${id}:`))
+      .flatMap(([, raw]) => {
+        const proof = parsed(Proof, raw);
+        return proof ? [proof] : [];
+      })
+      .reduce<typeof Proof.Type | undefined>(
+        (newest, proof) => (newest && newest.at >= proof.at ? newest : proof),
+        undefined,
+      );
+  };
   const coverage = (sha: string | undefined): JiraDeliverySection["main"] => {
     const proof = proofAt(sha),
       ticket = parsed(Ticket, proof?.tickets[key]);

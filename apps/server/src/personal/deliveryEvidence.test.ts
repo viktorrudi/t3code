@@ -61,6 +61,20 @@ it("distinguishes no matched commits, real gaps, stale evidence and malformed ne
   expect(deliveryEvidence("DRSI-1", "48", {}, {}, {}, {}, now)[0]?.environments.QA?.state).toBe(
     "unknown",
   );
+  // The daemon suffixes keys with a ticket-records stamp; the newest proof for the artifact wins.
+  const ticket = (verdict: string, covered: number) => ({
+    "DRSI-1": { verdict, covered, onMain: 1 },
+  });
+  const stamped = {
+    verify: {
+      "DRSI:48:artifact:100": { at: now - 10, tickets: ticket("missing", 0) },
+      "DRSI:48:artifact:200": { at: now, tickets: ticket("ok", 1) },
+      "DRSI:48:artifactx:300": { at: now + 10, tickets: ticket("missing", 0) },
+    },
+  };
+  expect(
+    deliveryEvidence("DRSI-1", "48", status, stamped, targets, {}, now)[0]?.environments.QA?.state,
+  ).toBe("verified");
 });
 
 it("retains stale occupants and independently reports tip gaps, later coverage and release activity", () => {
