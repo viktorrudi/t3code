@@ -9,6 +9,10 @@ import {
 import { CURSOR_USAGE_WINDOWS, remainingPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 
+function codexAccountLabel(provider: ServerProvider) {
+  return (provider.displayName ?? "").replace(/^\s*(codex|chatgpt)\b[\s\-·:]*/i, "").trim() || null;
+}
+
 function accountTrack(
   provider: ServerProvider,
   name: "Codex" | "Claude" | "Cursor",
@@ -48,10 +52,7 @@ function accountTrack(
     };
   });
   // Several Codex accounts are separate instances, so the ring names the one it shows.
-  const account =
-    name === "Codex"
-      ? (provider.displayName ?? "").replace(/^\s*(codex|chatgpt)\b[\s\-·:]*/i, "").trim() || null
-      : null;
+  const account = name === "Codex" ? codexAccountLabel(provider) : null;
   return {
     instanceId: provider.instanceId,
     accountKey: `${provider.driver}:${provider.auth.email?.trim().toLowerCase() || provider.instanceId}`,
@@ -125,20 +126,28 @@ export function sidebarUsageRings(
     recentCodex ??
     enabled.find((provider) => provider.driver === "codex" && provider.instanceId === "codex") ??
     enabled.find((provider) => provider.driver === "codex");
+  const codexProviders = enabled.filter((provider) => provider.driver === "codex");
+  const email = (provider: ServerProvider) => provider.auth.email?.trim().toLowerCase();
+  const label = (provider: ServerProvider) => codexAccountLabel(provider)?.toLowerCase();
+  // A failed probe reports no email; its label still names an account another environment read.
+  const emailByLabel = new Map(
+    codexProviders.flatMap((provider) => {
+      const known = email(provider);
+      const name = label(provider);
+      return known && name ? [[name, known] as const] : [];
+    }),
+  );
+  const accountKey = (provider: ServerProvider) => {
+    const name = label(provider);
+    return (
+      email(provider) || (name && emailByLabel.get(name)) || name || String(provider.instanceId)
+    );
+  };
   const codexAccounts =
     options.codexAccounts === "all"
       ? [
           ...new Map(
-            enabled
-              .filter((provider) => provider.driver === "codex")
-              .map(
-                (provider) =>
-                  [
-                    provider.auth.email?.trim().toLowerCase() || provider.instanceId,
-                    provider,
-                  ] as const,
-              )
-              .reverse(),
+            codexProviders.map((provider) => [accountKey(provider), provider] as const).reverse(),
           ).values(),
         ].sort(
           (a, b) =>

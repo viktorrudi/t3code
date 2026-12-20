@@ -139,6 +139,12 @@ describe("sidebarUsageRings", () => {
         usageLimits: { checkedAt: "2026-11-09T09:00:00Z", windows: [] },
       }),
       provider("codex-disabled", "codex", { enabled: false }),
+      provider("codex", "codex", {
+        displayName: "Codex vrudi91",
+        status: "warning",
+        auth: { status: "unknown" },
+        usageLimits: undefined,
+      }),
       provider("claudeAgent", "claudeAgent"),
     ];
     const used = new Map([
