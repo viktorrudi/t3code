@@ -302,3 +302,18 @@ In a project's overview, use **Folders** to attach related directories. Paths re
 **Make primary** selects the default folder for local threads, terminals, Git, and new worktrees. Existing worktree threads keep their checkout. Other attached folders remain available to agents, including in worktree threads. Codex and Claude receive folder access automatically; other providers may request permission.
 
 Choose a folder in the file browser, file picker, content search, or changes panel to work in that directory. Git changes are reviewed per repository. Turn checkpoints belong to the primary repository. Removing a folder detaches it from the project without deleting files.
+
+## Shared memory
+
+Use **Memory** on web or desktop to review decisions for future turns. Check the suggested
+project before accepting an inbox item. Choose **Always apply** for an instruction the agent
+needs every time, or **Save note** for a detail the agent can look up. Suggestions stay out
+of sessions until you approve them. You can edit, move, retire or restore a decision later.
+
+Personal rules for all projects also apply at work. Work rules stay in work projects.
+An unbound project gets only personal rules for all projects. Bind it to include its own
+decisions. If the combined rules exceed the 3 KB limit, shorten one or change it to a note.
+
+Each environment uses its local copy. You can keep working offline and check the sync status
+before switching machines. A change affects future turns. It cannot remove text an agent has
+already seen in a conversation.
