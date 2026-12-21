@@ -1,6 +1,6 @@
 import { MEMORY_RULE_BUDGET_BYTES, type MemoryEntry, type MemoryProject } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { bindingFor, ruleBudget, scopeFor, swipeDecision } from "./memory.logic";
+import { bindingFor, filterByScope, ruleBudget, scopeFor, swipeDecision } from "./memory.logic";
 
 const projects: MemoryProject[] = [
   { domain: "personal", slug: "app", title: "App", match: { repositories: [], titles: ["App"] } },
@@ -42,6 +42,16 @@ describe("memory review", () => {
         pending,
       ],
     };
+    expect(filterByScope(snapshot.entries, projects, "work/team")).toEqual([
+      rule,
+      snapshot.entries[1],
+      snapshot.entries[2],
+      pending,
+    ]);
+    expect(filterByScope(snapshot.entries, projects, "personal/app")).toEqual([
+      rule,
+      snapshot.entries[3],
+    ]);
     expect(scopeFor(pending)).toBe("work/team");
     expect(scopeFor({ ...rule, location: "inbox" })).toBeUndefined();
     expect(ruleBudget(snapshot, "personal/_all")).toMatchObject({

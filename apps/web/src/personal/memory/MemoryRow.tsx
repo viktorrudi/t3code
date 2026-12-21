@@ -157,6 +157,7 @@ export function MemoryRow({
             <Button
               size="sm-multiline"
               disabled={disabled || !scope}
+              variant={rule ? "default" : "outline"}
               aria-keyshortcuts="A"
               onClick={() => decide("rule")}
             >
@@ -164,7 +165,7 @@ export function MemoryRow({
             </Button>
             <Button
               size="sm-multiline"
-              variant="outline"
+              variant={rule ? "outline" : "default"}
               disabled={disabled || !scope}
               aria-keyshortcuts="N"
               onClick={() => decide("note")}

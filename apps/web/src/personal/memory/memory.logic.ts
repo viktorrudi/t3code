@@ -30,6 +30,21 @@ export function projectScope(project: MemoryProject) {
   return `${project.domain}/${project.slug}`;
 }
 
+export function filterByScope(
+  entries: readonly MemoryEntry[],
+  projects: readonly MemoryProject[],
+  scope: string,
+) {
+  const project = projects.find((item) => projectScope(item) === scope);
+  const inherited = project ? memoryScopesFor(project) : [];
+  return entries.filter(
+    (entry) =>
+      !scope ||
+      scopeFor(entry) === scope ||
+      (entry.status === "active" && inherited.includes(entry.location)),
+  );
+}
+
 // A global rule must fit even in the project with the least room left.
 export function ruleBudget(
   snapshot: Pick<MemorySnapshot, "entries" | "projects" | "ruleBudgetBytes">,

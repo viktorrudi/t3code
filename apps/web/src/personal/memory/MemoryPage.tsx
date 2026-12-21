@@ -31,7 +31,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Picker, RuleBudget, useMemoryProjects } from "./MemoryControls";
 import { BindProject, MemoryEditor } from "./MemoryDialogs";
 import { MemoryRow } from "./MemoryRow";
-import { scopeFor } from "./memory.logic";
+import { filterByScope } from "./memory.logic";
 
 const isMemoryError = Schema.is(MemoryError);
 
@@ -203,13 +203,8 @@ function MemoryList({
     retired: gt("Retired"),
     dismissed: gt("Dismissed"),
   };
-  const rows = snapshot.entries
-    .filter(
-      (entry) =>
-        (!status || entry.status === status) &&
-        (!kind || entry.kind === kind) &&
-        (!scope || scopeFor(entry) === scope),
-    )
+  const rows = filterByScope(snapshot.entries, snapshot.projects, scope)
+    .filter((entry) => (!status || entry.status === status) && (!kind || entry.kind === kind))
     .sort((a, b) => b.updated.localeCompare(a.updated));
   const open = (target: Editor["target"]) => {
     setError(null);
