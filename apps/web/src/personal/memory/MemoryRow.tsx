@@ -1,6 +1,13 @@
 import type { MemoryEdit, MemoryEntry, MemoryKind } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { NotebookPenIcon, PencilIcon, PinIcon, Undo2Icon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  NotebookPenIcon,
+  PencilIcon,
+  PinIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ChoiceLabel, Picker, type Choice } from "./MemoryControls";
@@ -32,6 +39,11 @@ export function MemoryRow({
     if (action === "dismiss") edit({ type: "dismiss", id: entry.id });
     else if (scope) edit({ type: "accept", id: entry.id, kind: action, scope: scope.value });
   };
+  const saved = entry.status === "active" || entry.status === "retired";
+  const active = entry.status === "active";
+  const actionLabel = active ? gt("Retire") : gt("Restore");
+  const toggleRetired = () =>
+    edit({ type: "update", id: entry.id, status: active ? "retired" : "active" });
   const rule = entry.kind === "rule";
   return (
     <article
@@ -95,15 +107,31 @@ export function MemoryRow({
           </span>
           <span>{status}</span>
         </div>
-        <Button
-          size="icon-sm"
-          variant="ghost-muted"
-          disabled={disabled}
-          aria-label={gt("Edit")}
-          onClick={open}
-        >
-          <PencilIcon />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            disabled={disabled}
+            aria-label={gt("Edit")}
+            onClick={open}
+          >
+            <PencilIcon />
+          </Button>
+          {saved && (
+            <div className="hidden @lg:block">
+              <Button
+                size="icon-sm"
+                variant="ghost-muted"
+                disabled={disabled}
+                aria-label={actionLabel}
+                title={actionLabel}
+                onClick={toggleRetired}
+              >
+                {active ? <ArchiveIcon /> : <ArchiveRestoreIcon />}
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
       <div
         className="touch-pan-y touch-pinch-zoom space-y-1 wrap-anywhere"
@@ -151,64 +179,57 @@ export function MemoryRow({
             .join(" · ")}
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        {pending ? (
-          <>
-            <Button
-              size="sm-multiline"
-              disabled={disabled || !scope}
-              variant={rule ? "default" : "outline"}
-              aria-keyshortcuts="A"
-              onClick={() => decide("rule")}
-            >
-              {gt("Always apply")}
-            </Button>
-            <Button
-              size="sm-multiline"
-              variant={rule ? "outline" : "default"}
-              disabled={disabled || !scope}
-              aria-keyshortcuts="N"
-              onClick={() => decide("note")}
-            >
-              {gt("Save note")}
-            </Button>
+      {saved ? (
+        <div className="pt-1 @lg:hidden">
+          <Button size="sm" variant="ghost-muted" disabled={disabled} onClick={toggleRetired}>
+            {actionLabel}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {pending ? (
+            <>
+              <Button
+                size="sm-multiline"
+                disabled={disabled || !scope}
+                variant={rule ? "default" : "outline"}
+                aria-keyshortcuts="A"
+                onClick={() => decide("rule")}
+              >
+                {gt("Always apply")}
+              </Button>
+              <Button
+                size="sm-multiline"
+                variant={rule ? "outline" : "default"}
+                disabled={disabled || !scope}
+                aria-keyshortcuts="N"
+                onClick={() => decide("note")}
+              >
+                {gt("Save note")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost-muted"
+                disabled={disabled}
+                aria-keyshortcuts="D"
+                onClick={() => decide("dismiss")}
+              >
+                {gt("Dismiss")}
+              </Button>
+            </>
+          ) : (
             <Button
               size="sm"
-              variant="ghost-muted"
+              variant="outline"
               disabled={disabled}
-              aria-keyshortcuts="D"
-              onClick={() => decide("dismiss")}
+              onClick={() => edit({ type: "reopen", id: entry.id })}
             >
-              {gt("Dismiss")}
+              <Undo2Icon />
+              {gt("Reopen")}
             </Button>
-          </>
-        ) : entry.status === "dismissed" ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            onClick={() => edit({ type: "reopen", id: entry.id })}
-          >
-            <Undo2Icon />
-            {gt("Reopen")}
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            disabled={disabled}
-            onClick={() =>
-              edit({
-                type: "update",
-                id: entry.id,
-                status: entry.status === "active" ? "retired" : "active",
-              })
-            }
-          >
-            {entry.status === "active" ? gt("Retire") : gt("Restore")}
-          </Button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }

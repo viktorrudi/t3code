@@ -328,16 +328,21 @@ function MemoryList({
       ) : (
         (status === "pending" || !status) &&
         rows.some((item) => item.status === "pending") && (
-          <p className="text-xs text-muted-foreground">
-            <span className="pointer-coarse:hidden">
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p className="text-sm text-foreground">
+              {gt(
+                "“Always apply” sends a rule on every turn. “Save note” keeps it available for agents to search.",
+              )}
+            </p>
+            <p className="pointer-coarse:hidden">
               {gt(
                 "Focus a suggestion · ↑ ↓ navigate · A always apply · N save note · D dismiss · E edit",
               )}
-            </span>
-            <span className="pointer-fine:hidden">
+            </p>
+            <p className="pointer-fine:hidden">
               {gt("Swipe right to save a note or left to dismiss.")}
-            </span>
-          </p>
+            </p>
+          </div>
         )
       )}
       {rows.length ? (
