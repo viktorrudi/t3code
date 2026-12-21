@@ -2304,6 +2304,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onStop?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
+  readonly memoryInstructions?: string | undefined;
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
@@ -2459,6 +2460,7 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
+        ...(input.memoryInstructions ? [input.memoryInstructions] : []),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
@@ -2582,6 +2584,8 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_worktree_list",
   "mcp__t3-code__t3_project_list",
   "mcp__t3-code__t3_project_read",
+  "mcp__t3-code__memory_search",
+  "mcp__t3-code__t3_environment_prepared_update",
   "mcp__t3-code__t3_thread_search",
   "mcp__t3-code__t3_preview_list",
   "mcp__t3-code__t3_environment_read",
@@ -3680,6 +3684,7 @@ export function claudeEffectiveQueryPolicyKey(
   mcpOverrides: {
     readonly allowedTools?: ReadonlyArray<string>;
     readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+    readonly memoryInstructions?: string | undefined;
     readonly workspace?: {
       readonly cwd: string | null;
       readonly additionalWorkspaceRoots: ReadonlyArray<string>;
@@ -3695,6 +3700,7 @@ export function claudeEffectiveQueryPolicyKey(
     }),
     mcpServers: mcpOverrides.mcpServers,
     workspace: mcpOverrides.workspace,
+    memoryInstructions: mcpOverrides.memoryInstructions,
   });
 }
 
@@ -12996,6 +13002,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
           const queryPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
             ...mcpOverrides,
+            memoryInstructions: turnInput.memoryInstructions,
             workspace: {
               cwd: turnInput.runtimePolicy.cwd,
               additionalWorkspaceRoots: turnInput.runtimePolicy.additionalWorkspaceRoots ?? [],
@@ -13169,6 +13176,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             onElicitation,
             onStop,
             supportedDialogKinds: ["resume_return"],
+            memoryInstructions: turnInput.memoryInstructions,
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });

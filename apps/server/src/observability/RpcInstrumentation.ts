@@ -188,6 +188,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.filesystemGetMetadata]: "workspace",
   [WS_METHODS.agentSessionsScan]: "workspace",
   [WS_METHODS.agentSessionsImport]: "workspace",
+  [WS_METHODS.memorySubscribe]: "orchestration",
+  [WS_METHODS.memoryEdit]: "orchestration",
   [WS_METHODS.sharedThreadGroupsSubscribe]: "orchestration",
   [WS_METHODS.sharedThreadGroupsEdit]: "orchestration",
   [WS_METHODS.sharedThreadGroupsImport]: "orchestration",

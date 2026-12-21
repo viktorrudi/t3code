@@ -287,6 +287,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
+import * as MemoryStore from "./memory/MemoryStore.ts";
 import * as SharedThreadGroups from "./personal/SharedThreadGroups.ts";
 import * as ThreadGroupTitles from "./orchestration-v2/personal/ThreadGroupTitles.ts";
 import * as JiraIssues from "./personal/JiraIssues.ts";
@@ -1532,6 +1533,7 @@ export const layerWsRpc = (
       const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
       const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
       const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
+      const memory = yield* MemoryStore.MemoryStore;
       const sharedThreadGroups = yield* SharedThreadGroups.SharedThreadGroups;
       const threadGroupTitles = yield* ThreadGroupTitles.ThreadGroupTitles;
       const threadTickets = yield* ThreadTickets.ThreadTickets;
@@ -3089,6 +3091,8 @@ export const layerWsRpc = (
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
+        [WS_METHODS.memorySubscribe]: () => memory.changes,
+        [WS_METHODS.memoryEdit]: (input) => memory.edit(input),
         [WS_METHODS.sharedThreadGroupsSubscribe]: () =>
           sharedThreadGroups.changes.pipe(Stream.mapError(SharedThreadGroups.clientError)),
         [WS_METHODS.sharedThreadGroupsEdit]: (input) =>

@@ -75,6 +75,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
+import * as MemoryStore from "./memory/MemoryStore.ts";
 import * as SharedThreadGroups from "./personal/SharedThreadGroups.ts";
 import * as ThreadGroupTitles from "./orchestration-v2/personal/ThreadGroupTitles.ts";
 import * as DeployTargets from "./personal/DeployTargets.ts";
@@ -834,6 +835,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
   Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
   Layer.mock(ThreadGroupTitles.ThreadGroupTitles)({}),
+  Layer.mock(MemoryStore.MemoryStore)({}),
   Layer.mock(SharedThreadGroups.SharedThreadGroups)({}),
   Layer.mock(ThreadTickets.ThreadTickets)({}),
   Layer.mock(JiraThreadLinks.JiraThreadLinks)({}),

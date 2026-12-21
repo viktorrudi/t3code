@@ -1,3 +1,5 @@
+import { memoryDelivery } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as MemorySession from "../memory/MemorySession.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -284,6 +286,7 @@ export const layer: Layer.Layer<
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+    const instructions = yield* MemorySession.Instructions;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const skillsAdmission = yield* SkillsAdmission.SkillsAdmission;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -2050,6 +2053,10 @@ export const layer: Layer.Layer<
           ],
         });
       });
+      const memory = memoryDelivery(
+        session.driver,
+        yield* instructions(projection.thread.projectId, session.driver, run.providerInstanceId),
+      );
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({
@@ -2085,11 +2092,19 @@ export const layer: Layer.Layer<
             sideChatHandoff === undefined || compact || goalCommand
               ? ""
               : sideChatHandoff.summaryText;
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            compact || goalCommand || turnInput.resume ? "" : memory.prefix,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
-          const startInput = noteContinuation ? promptedInput : turnInput;
+          const startInput = {
+            ...(noteContinuation ? promptedInput : turnInput),
+            ...memory.native,
+          };
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
@@ -2180,7 +2195,9 @@ export const layer: Layer.Layer<
         retryHandoff.attachments.length === 0 &&
         sideChatHandoff === undefined &&
         restartNote === "" &&
-        !noteContinuation
+        !noteContinuation &&
+        memory.prefix === "" &&
+        !memory.native.memoryInstructions
           ? session
           : makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({

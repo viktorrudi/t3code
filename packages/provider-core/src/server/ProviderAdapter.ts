@@ -565,6 +565,7 @@ export interface ProviderAdapterV2TurnInput {
   readonly inlineContextLength?: number;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly memoryInstructions?: string;
   readonly appContext?: ReadonlyArray<{ readonly key: string; readonly text: string }>;
   /** Claim immediately before submitting or adopting native work. False means the start was abandoned. */
   readonly claimDelivery?: Effect.Effect<boolean>;

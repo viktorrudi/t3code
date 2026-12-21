@@ -30,3 +30,11 @@ export function buildRuntimeInstructions(runtime: {
 function toSingleLine(value: string): string {
   return value.replaceAll(/\s+/g, " ").trim();
 }
+
+export function memoryDelivery(driver: string, instructions: string | null) {
+  if (!instructions) return { prefix: "", native: {} };
+  if (driver === "claudeAgent" || driver === "codex") {
+    return { prefix: "", native: { memoryInstructions: instructions } };
+  }
+  return { prefix: instructions, native: {} };
+}

@@ -1,3 +1,5 @@
+import * as MemorySession from "./memory/MemorySession.ts";
+import * as MemoryStore from "./memory/MemoryStore.ts";
 import * as PreparedUpdates from "./preparedUpdates/PreparedUpdates.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -621,6 +623,8 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
 );
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  Layer.provide(MemorySession.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
+  Layer.provideMerge(MemoryStore.layer),
   Layer.provide(SkillsAdmission.layer.pipe(Layer.provide(ProcessRunner.layer))),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerScheduledTaskWebhookOrigin),

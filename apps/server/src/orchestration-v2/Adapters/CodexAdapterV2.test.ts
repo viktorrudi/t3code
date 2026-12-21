@@ -288,11 +288,16 @@ describe("CodexAdapterV2 runtime policy", () => {
         runtimePolicy: policy,
         modelSelection,
         hasT3Mcp: true,
+        memoryInstructions: "Use staging only.",
         appContext,
       });
       assert.deepEqual(withT3.additionalContext?.["mcp_app_todos_list_todos_item-1"], {
         kind: "untrusted",
         value: "Filtered to overdue",
+      });
+      assert.deepEqual(withT3.additionalContext?.["t3_memory_001"], {
+        kind: "application",
+        value: "Use staging only.",
       });
       assert.isDefined(withT3.additionalContext?.["t3_code_runtime"]);
     }),

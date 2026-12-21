@@ -5,6 +5,7 @@ import { describe, it } from "vite-plus/test";
 
 import {
   buildCodexAdditionalContext,
+  codexMemoryContext,
   CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
 } from "./CodexDeveloperInstructions.ts";
 
@@ -15,7 +16,15 @@ describe("buildCodexAdditionalContext", () => {
     it.each([undefined, { browser: true, device: true }])(
       "keeps every entry within Codex's per-entry cap with tools %j",
       (availability) => {
-        const context = buildCodexAdditionalContext(runtime, availability);
+        const text = "Rule one\n" + "🦊".repeat(1500);
+        const memory = codexMemoryContext(text);
+        NodeAssert.equal(
+          Object.values(memory)
+            .map((entry) => entry.value)
+            .join(""),
+          text,
+        );
+        const context = { ...buildCodexAdditionalContext(runtime, availability), ...memory };
 
         for (const [key, entry] of Object.entries(context)) {
           // Codex counts ceil(UTF-8 bytes / 4) tokens, excluding keys and wrappers.

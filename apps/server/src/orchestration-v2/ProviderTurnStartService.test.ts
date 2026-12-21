@@ -1,3 +1,4 @@
+import * as MemorySession from "../memory/MemorySession.ts";
 import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
@@ -2305,7 +2306,10 @@ effectIt.effect("sends new steering text when restarting a manual continuation",
       nativeResumeUnsupported: true,
       sideChat: { contextRun: "delivered" },
     });
-    yield* harness.start;
+    yield* harness.start.pipe(
+      Effect.provideService(MemorySession.Instructions, () => Effect.succeed("Use staging only.")),
+    );
+    expect(harness.startTurn.mock.calls[0]?.[0].memoryInstructions).toBe("Use staging only.");
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("New steering instruction");
     expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
   }),
@@ -2596,7 +2600,14 @@ effectIt.effect.each(
         });
       }
       harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-      yield* harness.start;
+      yield* harness.start.pipe(
+        Effect.provideService(MemorySession.Instructions, () =>
+          Effect.succeed("Use staging only."),
+        ),
+      );
+      expect(harness.startTurn.mock.calls[0]?.[0].message.text.includes("Use staging only.")).toBe(
+        !nativeGoals,
+      );
       expect(harness.startTurn.mock.calls[0]?.[0].message.text.includes("SIDE_CHAT_CONTEXT")).toBe(
         !nativeGoals,
       );

@@ -58,3 +58,24 @@ export function buildCodexAdditionalContext(
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
 }
+
+export function codexMemoryContext(text: string | undefined) {
+  const result: Record<string, V2TurnStartParams__AdditionalContextEntry> = {};
+  if (!text) return result;
+  const encoder = new TextEncoder();
+  let rest = text;
+  let index = 0;
+  while (rest) {
+    const { read } = encoder.encodeInto(
+      rest,
+      new Uint8Array(CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES),
+    );
+    const boundary = read === rest.length ? read : rest.lastIndexOf("\n", read - 1) + 1 || read;
+    result[`t3_memory_${String(++index).padStart(3, "0")}`] = {
+      kind: "application",
+      value: rest.slice(0, boundary),
+    };
+    rest = rest.slice(boundary);
+  }
+  return result;
+}
