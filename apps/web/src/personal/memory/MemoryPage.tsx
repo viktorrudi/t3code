@@ -3,7 +3,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   AuthOrchestrationReadScope,
   MemoryError,
-  resolveEnvironmentMachineKind,
+  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type MemoryEdit,
   type MemoryEntry,
@@ -12,10 +12,9 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Link } from "@tanstack/react-router";
-import { useGT, useLocale } from "gt-react";
-import { BrainIcon, GitCommitHorizontalIcon, InboxIcon, LinkIcon, PlusIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { BrainIcon, InboxIcon, LinkIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { toastManager } from "~/components/ui/toast";
@@ -26,11 +25,12 @@ import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { editMemory, memorySnapshot } from "~/state/memory";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
+import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Picker, RuleBudget, useMemoryProjects } from "./MemoryControls";
 import { BindProject, MemoryEditor } from "./MemoryDialogs";
 import { MemoryRow } from "./MemoryRow";
+import { MemoryWarning, SyncHealth, PeerHealth } from "./MemorySync";
 import { filterByScope } from "./memory.logic";
 
 const isMemoryError = Schema.is(MemoryError);
@@ -39,9 +39,15 @@ export function MemoryPage() {
   const gt = useGT();
   const { environments } = useEnvironments();
   const primary = usePrimaryEnvironmentId();
-  const [selected, setSelected] = useState<EnvironmentId | null>(null);
+  const connected = environments.filter((item) => item.connection.phase === "connected");
+  const readable = useEnvironmentsWithScope(connected, AuthOrchestrationReadScope);
+  const writable = useEnvironmentsWithScope(connected, AuthOrchestrationOperateScope);
+  const allowed = connected.filter((item) => readable.has(item.environmentId));
+  const preferred = allowed.find((item) => item.environmentId === primary);
   const environment =
-    environments.find((item) => item.environmentId === (selected ?? primary)) ?? environments[0];
+    preferred && writable.has(preferred.environmentId)
+      ? preferred
+      : (allowed.find((item) => writable.has(item.environmentId)) ?? preferred ?? allowed[0]);
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron}>
@@ -49,33 +55,17 @@ export function MemoryPage() {
         <h1 className="truncate text-sm font-medium">
           {gt("Memory", { $context: "shared agent decisions" })}
         </h1>
-        {environment && (
-          <div
-            className="ml-auto w-52 min-w-0 max-w-3/5 [-webkit-app-region:no-drag]"
-            data-workspace-titlebar-controls
-          >
-            <Picker<EnvironmentId>
-              label={gt("Environment")}
-              value={environment.environmentId}
-              onChange={setSelected}
-              choices={environments.map((item) => ({
-                value: item.environmentId,
-                label: item.label,
-                icon: (
-                  <EnvironmentMachineIcon kind={resolveEnvironmentMachineKind(item.serverConfig)} />
-                ),
-              }))}
-            />
-          </div>
-        )}
       </WorkspacePageHeader>
       <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto">
-        <WorkspacePageContainer className="@container gap-4">
-          {environment && environment.connection.phase === "connected" ? (
+        <WorkspacePageContainer className="@container gap-3 pt-3">
+          {environment ? (
             <EnvironmentMemory
               key={environment.environmentId}
               environmentId={environment.environmentId}
+              label={environment.label}
             />
+          ) : connected.length ? (
+            <p>{gt("You don’t have permission to read memory.")}</p>
           ) : (
             <p className="text-sm text-muted-foreground">{gt("Offline")}</p>
           )}
@@ -85,16 +75,21 @@ export function MemoryPage() {
   );
 }
 
-function EnvironmentMemory({ environmentId }: { environmentId: EnvironmentId }) {
+function EnvironmentMemory({
+  environmentId,
+  label,
+}: {
+  environmentId: EnvironmentId;
+  label: string;
+}) {
   const gt = useGT();
-  const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const canEdit = useAtomValue(editMemory.permissionAtom(environmentId));
-  const query = useEnvironmentQuery(canRead ? memorySnapshot({ environmentId, input: {} }) : null);
+  const query = useEnvironmentQuery(memorySnapshot({ environmentId, input: {} }));
   const snapshot = query.data;
-  if (!canRead) return <p>{gt("You don’t have permission to read memory.")}</p>;
   if (query.error)
     return (
-      <div role="alert" className="space-y-2 text-sm">
+      <div className="space-y-2 text-sm">
+        <MemoryWarning label={label} problem="unverified" />
         <p>{query.error}</p>
         <Button variant="outline" onClick={query.refresh}>
           {gt("Retry")}
@@ -105,7 +100,8 @@ function EnvironmentMemory({ environmentId }: { environmentId: EnvironmentId }) 
   if (!snapshot.available)
     return (
       <div className="space-y-2 wrap-anywhere text-sm">
-        <p>{snapshot.problem ?? gt("Memory store unavailable")}</p>
+        <MemoryWarning label={label} problem="unavailable" snapshot={snapshot} />
+        <p>{snapshot.problem}</p>
         <p className="font-mono text-xs">{snapshot.storePath}</p>
         <Button variant="outline" render={<Link to="/settings/personal" />}>
           {gt("Memory store path")}
@@ -123,45 +119,28 @@ function EnvironmentMemory({ environmentId }: { environmentId: EnvironmentId }) 
   );
 }
 
-function SyncLine({ snapshot }: { snapshot: MemorySnapshot }) {
-  const gt = useGT();
-  const locale = useLocale();
-  const { sync } = snapshot;
+function SyncAlerts({
+  snapshot,
+  environmentId,
+}: {
+  snapshot: MemorySnapshot;
+  environmentId: EnvironmentId;
+}) {
+  const { environments } = useEnvironments();
+  const peers = environments.filter((item) => item.environmentId !== environmentId);
+  const readable = useEnvironmentsWithScope(peers, AuthOrchestrationReadScope);
   return (
-    <div className="space-y-1 wrap-anywhere text-xs text-muted-foreground">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span>{snapshot.machine}</span>
-        <span className="inline-flex items-center gap-1 font-mono">
-          <GitCommitHorizontalIcon className="size-3.5" />
-          {sync?.revision ?? "…"}
-        </span>
-        <span>
-          {sync?.hubExchangedAt
-            ? gt("Last hub sync {time}", {
-                time: new Date(sync.hubExchangedAt).toLocaleString(locale),
-              })
-            : gt("No hub sync recorded")}
-        </span>
-        {sync && (sync.pendingChanges > 0 || sync.ahead > 0) && (
-          <span className="text-warning-foreground">
-            {gt("Pending changes: {files} · Unsent commits: {commits}", {
-              files: sync.pendingChanges,
-              commits: sync.ahead,
-            })}
-          </span>
-        )}
-      </div>
-      {sync?.blocked != null && (
-        <p role="alert" className="text-destructive-foreground">
-          {gt("Sync blocked")} · {sync.blocked}
-        </p>
-      )}
-      {snapshot.invalid.map((item) => (
-        <p key={item.path} className="text-warning-foreground">
-          {item.path} · {item.problem}
-        </p>
+    <>
+      <SyncHealth snapshot={snapshot} />
+      {peers.map((item) => (
+        <PeerHealth
+          key={item.environmentId}
+          environment={item}
+          primary={snapshot}
+          canRead={readable.has(item.environmentId)}
+        />
       ))}
-    </div>
+    </>
   );
 }
 
@@ -186,9 +165,7 @@ function MemoryList({
   const snapshot = saved?.base === live ? saved.result : live;
   const { scopes, unbound } = useMemoryProjects(
     snapshot.projects,
-    projects.filter(
-      (item) => item.environmentId === environmentId && !item.archivedAt && !item.isScratch,
-    ),
+    projects.filter((item) => !item.archivedAt && !item.isScratch),
   );
   const [editor, setEditor] = useState<Editor | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -254,7 +231,7 @@ function MemoryList({
   const dialog = { snapshot, scopes, busy, error, onClose: close, save };
   return (
     <>
-      <SyncLine snapshot={snapshot} />
+      <SyncAlerts snapshot={snapshot} environmentId={environmentId} />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant={status === "pending" ? "secondary" : "ghost-muted"}
@@ -334,25 +311,25 @@ function MemoryList({
                 "“Always apply” sends a rule on every turn. “Save note” keeps it available for agents to search.",
               )}
             </p>
-            <p className="pointer-coarse:hidden">
+            <p className="hidden @lg:pointer-fine:block">
               {gt(
                 "Focus a suggestion · ↑ ↓ navigate · A always apply · N save note · D dismiss · E edit",
               )}
             </p>
-            <p className="pointer-fine:hidden">
+            <p className="@lg:pointer-fine:hidden">
               {gt("Swipe right to save a note or left to dismiss.")}
             </p>
           </div>
         )
       )}
       {rows.length ? (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {rows.map((entry) => (
             <MemoryRow
               key={entry.id}
               entry={entry}
               scopes={scopes}
-              status={statuses[entry.status]}
+              status={status ? "" : statuses[entry.status]}
               disabled={disabled}
               edit={save}
               open={() => open(entry)}

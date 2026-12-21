@@ -70,3 +70,21 @@ export function swipeDecision(x: number, y: number) {
   if (Math.abs(x) < 80 || Math.abs(x) < 2 * Math.abs(y)) return null;
   return x < 0 ? "dismiss" : "note";
 }
+
+export function memoryDate(value: string, today: string, locale: string) {
+  // Entries have a calendar date, with no time or offset.
+  const day = Date.parse(value);
+  const days = (day - Date.parse(today)) / 86_400_000;
+  if (!Number.isFinite(days)) return { label: value, full: value };
+  const full = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(day);
+  const label =
+    Math.abs(days) < 30
+      ? new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")
+      : new Intl.DateTimeFormat(locale, {
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC",
+          ...(today.slice(0, 4) === value.slice(0, 4) ? {} : { year: "numeric" }),
+        }).format(day);
+  return { label, full };
+}

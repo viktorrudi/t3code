@@ -1,9 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -46,8 +48,19 @@ it.live(
       });
       yield* Effect.gen(function* () {
         const store = yield* MemoryStore.MemoryStore;
+        yield* fs.makeDirectory(root + "/.git/store-sync");
+        yield* fs.writeFileString(root + "/.git/store-sync/stalled-since", "1700000000\n");
         const initial = yield* store.snapshot;
+        expect(initial.sync?.stalledSince).toBe("2023-11-14T22:13:20.000Z");
         expect(initial.sync?.pendingChanges).toBe(1);
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const copy = yield* fs.makeTempDirectoryScoped();
+        yield* fs.copyFile(root + "/projects.json", copy + "/projects.json");
+        yield* settings.updateSettings({ memoryStorePath: copy });
+        const peer = yield* store.snapshot;
+        expect(peer.contentRevision).toEqual(initial.contentRevision);
+        expect(peer.revision).not.toEqual(initial.revision);
+        yield* settings.updateSettings({ memoryStorePath: root });
         const project = yield* store.edit({
           expectedRevision: initial.revision,
           edit: {
@@ -63,11 +76,16 @@ it.live(
           title: "A different title",
           repositoryKey: "host/app",
         };
+        const sourceThread = {
+          environmentId: EnvironmentId.make("memory-test"),
+          threadId: ThreadId.make("thread:example"),
+        };
         const { id, target } = yield* store.suggest({
           session,
           text: "Use the staging database.",
           kind: "rule",
           projectWide: false,
+          sourceThread,
         });
         expect(target).toBe("work/app");
         expect(yield* store.instructionsFor(session)).toBeNull();
@@ -82,8 +100,20 @@ it.live(
         const pending = yield* store.snapshot;
         expect(pending.entries[0]).toMatchObject({ status: "pending", source: "agent" });
         const active = yield* store.edit({ expectedRevision: pending.revision, edit: accept });
+        expect(active.entries[0]?.sourceThread).toEqual(sourceThread);
+        const summary = yield* Stream.runHead(store.changes(true)).pipe(
+          Effect.map(Option.getOrThrow),
+        );
+        expect(summary.entries).toEqual([]);
+        expect(summary.projects).toEqual([]);
+        expect(summary.contentRevision).toEqual(active.contentRevision);
+        expect(summary.contentRevision).not.toEqual(pending.contentRevision);
         expect(yield* fs.exists(root + "/inbox/" + id + ".md")).toBe(false);
-        expect(yield* store.instructionsFor(session)).toContain("Use the staging database.");
+        const approved = yield* store.instructionsFor(session);
+        expect(approved).toContain("Use the staging database.");
+        for (const provider of ["claudeAgent", "cursor", "acp"]) {
+          expect(yield* store.instructionsFor({ ...session, provider })).toBe(approved);
+        }
         expect(yield* store.instructionsFor({ ...session, repositoryKey: null })).toBeNull();
         expect(
           (yield* store
@@ -114,7 +144,7 @@ it.live(
         Effect.provide(
           MemoryStore.layer.pipe(
             Layer.provide(environment),
-            Layer.provide(ServerSettings.layerTest({ memoryStorePath: root })),
+            Layer.provideMerge(ServerSettings.layerTest({ memoryStorePath: root })),
           ),
         ),
       );

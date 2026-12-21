@@ -1,6 +1,13 @@
 import { MEMORY_RULE_BUDGET_BYTES, type MemoryEntry, type MemoryProject } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { bindingFor, filterByScope, ruleBudget, scopeFor, swipeDecision } from "./memory.logic";
+import {
+  memoryDate,
+  bindingFor,
+  filterByScope,
+  ruleBudget,
+  scopeFor,
+  swipeDecision,
+} from "./memory.logic";
 
 const projects: MemoryProject[] = [
   { domain: "personal", slug: "app", title: "App", match: { repositories: [], titles: ["App"] } },
@@ -62,6 +69,16 @@ describe("memory review", () => {
     expect(ruleBudget({ ...snapshot, projects: [] }, "work/_all")?.remaining).toBe(
       MEMORY_RULE_BUDGET_BYTES - 8,
     );
+  });
+
+  it("counts calendar days across month boundaries and preserves the exact date", () => {
+    expect(memoryDate("2026-03-01", "2026-03-01", "en").label).toBe("today");
+    expect(memoryDate("2026-02-28", "2026-03-01", "en").label).toBe("yesterday");
+    expect(memoryDate("2026-02-27", "2026-03-01", "en")).toEqual({
+      label: "2 days ago",
+      full: "February 27, 2026",
+    });
+    expect(memoryDate("2025-01-01", "2026-03-01", "en").label).toContain("2025");
   });
 
   it("requires a deliberate horizontal swipe and never enables a rule by gesture", () => {

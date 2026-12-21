@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { ScopedThreadRef } from "./environment.ts";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 /** Rules every session gets for one T3 project, before the store asks for a replacement. */
@@ -53,6 +54,7 @@ export const MemoryEntry = Schema.Struct({
   revisit: Schema.optionalKey(MemoryLine),
   until: Schema.optionalKey(MemoryDate),
   evidence: Schema.optionalKey(MemoryLine),
+  sourceThread: Schema.optionalKey(ScopedThreadRef),
   machines: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   providers: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   created: MemoryDate,
@@ -85,12 +87,15 @@ export const MemorySyncStatus = Schema.Struct({
   ahead: Schema.Int,
   /** Contents of `.sync-blocked` when sync is stopped for repair. */
   blocked: Schema.NullOr(Schema.String),
+  stalledSince: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type MemorySyncStatus = typeof MemorySyncStatus.Type;
 
 export const MemorySnapshot = Schema.Struct({
   /** Changes whenever any entry or binding changes; edits must name the one they saw. */
   revision: Schema.String,
+  /** Unlike the edit revision, excludes the environment-local checkout path. */
+  contentRevision: Schema.optionalKey(Schema.String),
   available: Schema.Boolean,
   storePath: Schema.String,
   /** Why the store cannot be read, when `available` is false. */

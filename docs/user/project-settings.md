@@ -314,6 +314,11 @@ Personal rules for all projects also apply at work. Work rules stay in work proj
 An unbound project gets only personal rules for all projects. Bind it to include its own
 decisions. If the combined rules exceed the 3 KB limit, shorten one or change it to a note.
 
-Each environment uses its local copy. You can keep working offline and check the sync status
-before switching machines. A change affects future turns. It cannot remove text an agent has
-already seen in a conversation.
+On a phone, swipe a suggestion right to save a note or left to dismiss it. Tap **Always apply**
+to approve a rule. Open a suggestion’s thread link to see the conversation it came from.
+Imported memories can show a file reference under **Source**.
+
+All providers use the same project memory. Each environment syncs its local copy through
+the private hub. If sync needs attention, use **Copy debug prompt** in the alert and paste it
+into a trusted agent session. The prompt omits memory text. Changes affect future turns.
+They cannot remove text an agent has already seen in a conversation.

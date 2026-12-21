@@ -12,9 +12,13 @@ const session = Effect.gen(function* () {
   const instance = scope.thread.providerInstanceId;
   const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
   const driver = providers.find((p) => p.instanceId === instance)?.driver ?? instance;
-  return yield* MemorySession.resolve(caller.projectId, driver, instance).pipe(
+  const query = yield* MemorySession.resolve(caller.projectId, driver, instance).pipe(
     Effect.mapError(unavailable),
   );
+  return {
+    query,
+    sourceThread: { environmentId: scope.environmentId, threadId: scope.thread.threadId },
+  };
 });
 
 export const layer = McpToolAccess.toLayer(MemoryToolkit, {
@@ -22,16 +26,18 @@ export const layer = McpToolAccess.toLayer(MemoryToolkit, {
     Effect.gen(function* () {
       const store = yield* MemoryStore.MemoryStore;
       return yield* store
-        .search({ session: yield* session, query: input.query, limit: input.limit ?? 8 })
+        .search({ session: (yield* session).query, query: input.query, limit: input.limit ?? 8 })
         .pipe(Effect.mapError(unavailable));
     }),
   ),
   memory_suggest: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const store = yield* MemoryStore.MemoryStore;
+      const { query, sourceThread } = yield* session;
       return yield* store
         .suggest({
-          session: yield* session,
+          session: query,
+          sourceThread,
           text: input.text,
           kind: input.kind ?? "note",
           projectWide: input.allProjects ?? false,

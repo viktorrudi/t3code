@@ -57,6 +57,13 @@ export function Picker<T extends string>({
   );
 }
 
+export function bindingKey(project: EnvironmentProject) {
+  const repository = project.repositoryIdentity?.canonicalKey;
+  return repository
+    ? "repo:" + repository.trim().toLowerCase()
+    : "title:" + project.title.trim().toLowerCase();
+}
+
 export function useMemoryProjects(
   projects: readonly MemoryProject[],
   local: readonly EnvironmentProject[],
@@ -82,7 +89,11 @@ export function useMemoryProjects(
       };
     }),
   ];
-  return { scopes, unbound: bindings.filter((item) => !item.memory).map((item) => item.project) };
+  const unbound = new Map<string, EnvironmentProject>();
+  for (const { memory, project } of bindings) {
+    if (!memory) unbound.set(bindingKey(project), project);
+  }
+  return { scopes, unbound: [...unbound.values()] };
 }
 
 export function RuleBudget({

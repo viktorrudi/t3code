@@ -11,6 +11,7 @@ import {
 import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ChoiceLabel, Picker, type Choice } from "./MemoryControls";
+import { MemorySource } from "./MemorySource";
 import { scopeFor, swipeDecision } from "./memory.logic";
 
 export function MemoryRow({
@@ -48,7 +49,38 @@ export function MemoryRow({
   return (
     <article
       tabIndex={pending ? 0 : undefined}
-      className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="flex touch-pan-y touch-pinch-zoom flex-col gap-1.5 rounded-xl border bg-card px-3 py-2.5 @lg:px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      onTouchStart={(event) => {
+        const touch = event.touches[0];
+        start.current =
+          pending &&
+          !disabled &&
+          touch &&
+          event.touches.length === 1 &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest('button, a, summary, [role="combobox"]')
+          )
+            ? { x: touch.clientX, y: touch.clientY }
+            : null;
+      }}
+      onTouchCancel={() => {
+        start.current = null;
+      }}
+      onTouchEnd={(event) => {
+        const touch = event.changedTouches[0];
+        const origin = start.current;
+        start.current = null;
+        if (
+          !touch ||
+          !origin ||
+          event.touches.length ||
+          window.getSelection()?.isCollapsed === false
+        )
+          return;
+        const action = swipeDecision(touch.clientX - origin.x, touch.clientY - origin.y);
+        if (action) decide(action);
+      }}
       onKeyDown={(event) => {
         if (
           !pending ||
@@ -88,7 +120,7 @@ export function MemoryRow({
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground [&_svg]:size-3.5">
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground [&_svg]:size-3.5">
           {pending && !suggested ? (
             <Picker
               label={gt("Choose a project")}
@@ -101,15 +133,15 @@ export function MemoryRow({
           ) : (
             (scopeFor(entry) ?? gt("Choose a project"))
           )}
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex shrink-0 items-center gap-1">
             {rule ? <PinIcon /> : <NotebookPenIcon />}
             {rule ? gt("Rule") : gt("Note")}
           </span>
-          <span>{status}</span>
+          {status && <span className="shrink-0">{status}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost-muted"
             disabled={disabled}
             aria-label={gt("Edit")}
@@ -120,7 +152,7 @@ export function MemoryRow({
           {saved && (
             <div className="hidden @lg:block">
               <Button
-                size="icon-sm"
+                size="icon-xs"
                 variant="ghost-muted"
                 disabled={disabled}
                 aria-label={actionLabel}
@@ -133,52 +165,16 @@ export function MemoryRow({
           )}
         </div>
       </div>
-      <div
-        className="touch-pan-y touch-pinch-zoom space-y-1 wrap-anywhere"
-        onTouchStart={(event) => {
-          const touch = event.touches[0];
-          start.current =
-            pending && !disabled && touch && event.touches.length === 1
-              ? { x: touch.clientX, y: touch.clientY }
-              : null;
-        }}
-        onTouchCancel={() => {
-          start.current = null;
-        }}
-        onTouchEnd={(event) => {
-          const touch = event.changedTouches[0];
-          const origin = start.current;
-          start.current = null;
-          if (
-            !touch ||
-            !origin ||
-            event.touches.length ||
-            window.getSelection()?.isCollapsed === false
-          )
-            return;
-          const action = swipeDecision(touch.clientX - origin.x, touch.clientY - origin.y);
-          if (action) decide(action);
-        }}
-      >
-        <p className="whitespace-pre-wrap leading-relaxed">{entry.text}</p>
+      <div className="space-y-1 wrap-anywhere">
+        <p className="whitespace-pre-wrap leading-snug">{entry.text}</p>
         {entry.why && <p className="text-muted-foreground">{entry.why}</p>}
         {(entry.until || entry.revisit) && (
           <p className="text-xs text-warning-foreground">
             {[gt("Review"), entry.until, entry.revisit].filter(Boolean).join(" · ")}
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          {[
-            entry.source,
-            entry.updated,
-            ...(entry.machines ?? []),
-            ...(entry.providers ?? []),
-            entry.evidence,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
       </div>
+      <MemorySource entry={entry} />
       {saved ? (
         <div className="pt-1 @lg:hidden">
           <Button size="sm" variant="ghost-muted" disabled={disabled} onClick={toggleRetired}>

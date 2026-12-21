@@ -18,6 +18,7 @@ import {
   type MemoryScope,
   type MemorySnapshot,
   type MemorySyncStatus,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -67,7 +68,7 @@ export interface MemorySearchHit {
 export class MemoryStore extends Context.Service<
   MemoryStore,
   {
-    readonly changes: Stream.Stream<MemorySnapshot>;
+    readonly changes: (statusOnly?: boolean) => Stream.Stream<MemorySnapshot>;
     readonly snapshot: Effect.Effect<MemorySnapshot>;
     readonly edit: (input: MemoryEditInput) => Effect.Effect<MemorySnapshot, MemoryError>;
     /** The rules block for a session, or null when memory has nothing for it. */
@@ -84,6 +85,7 @@ export class MemoryStore extends Context.Service<
       readonly kind: MemoryKind;
       readonly why?: string;
       readonly projectWide: boolean;
+      readonly sourceThread: ScopedThreadRef;
     }) => Effect.Effect<{ readonly id: MemoryEntryId; readonly target: MemoryScope }, MemoryError>;
   }
 >()("t3/memory/MemoryStore") {}
@@ -100,6 +102,7 @@ interface LoadedStore {
   readonly entries: ReadonlyArray<MemoryEntry>;
   readonly invalid: ReadonlyArray<{ readonly path: string; readonly problem: string }>;
   readonly revision: string;
+  readonly contentRevision?: string;
 }
 
 const isMemoryError = Schema.is(MemoryError);
@@ -134,6 +137,10 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => path.join(home, DEFAULT_STORE)),
   );
 
+  const fingerprint = (value: string) =>
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(value))
+      .pipe(Effect.map(Hex.encode), Effect.orDie);
   const readText = (file: string) => fs.readFileString(file);
 
   const load = Effect.fn("MemoryStore.load")(function* (session?: MemorySessionQuery) {
@@ -157,7 +164,7 @@ const make = Effect.gen(function* () {
     const invalid: Array<{ path: string; problem: string }> = [];
     if (projects._tag === "invalid") return unavailable(projects.problem);
     const entries: Array<MemoryEntry> = [];
-    const contents = [root, projectsContent];
+    const contents = [projectsContent];
     const scopes = session && memoryScopesFor(resolveMemoryProject(projects.projects, session));
     const seen = new Set<string>();
     for (const top of ENTRY_ROOTS) {
@@ -191,14 +198,14 @@ const make = Effect.gen(function* () {
         }
       }
     }
+    const contentRevision = yield* fingerprint(contents.join("\0"));
     return {
       root,
       projects: projects.projects,
       entries,
       invalid,
-      revision: yield* digest
-        .digest(Digest.sha256, new TextEncoder().encode(contents.join("\0")))
-        .pipe(Effect.map(Hex.encode), Effect.orDie),
+      contentRevision,
+      revision: yield* fingerprint(root + "\0" + contentRevision),
     } satisfies LoadedStore;
   });
 
@@ -223,6 +230,16 @@ const make = Effect.gen(function* () {
       Effect.map((info) => Option.getOrUndefined(info.mtime)),
       Effect.orElseSucceed(() => undefined),
     );
+    const stalledSince = yield* readText(
+      path.join(root, ".git", "store-sync", "stalled-since"),
+    ).pipe(
+      Effect.map((text) =>
+        /^\d{1,11}$/.test(text.trim())
+          ? DateTime.formatIso(DateTime.makeUnsafe(Number(text) * 1000))
+          : null,
+      ),
+      Effect.orElseSucceed(() => null),
+    );
     const blocked = yield* readText(path.join(root, ".sync-blocked")).pipe(
       Effect.map((text) => text.trim() || "Sync is blocked."),
       Effect.orElseSucceed(() => null),
@@ -230,6 +247,7 @@ const make = Effect.gen(function* () {
     return {
       revision,
       committedAt,
+      stalledSince,
       hubExchangedAt: fetchHead === undefined ? null : fetchHead.toISOString(),
       pendingChanges: porcelain === null || porcelain === "" ? 0 : porcelain.split("\n").length,
       ahead: Number(ahead ?? 0) || 0,
@@ -239,6 +257,7 @@ const make = Effect.gen(function* () {
 
   const toSnapshot = (loaded: LoadedStore, sync: MemorySyncStatus | null): MemorySnapshot => ({
     revision: loaded.revision,
+    ...(loaded.contentRevision ? { contentRevision: loaded.contentRevision } : {}),
     available: loaded.problem === undefined,
     storePath: loaded.root,
     ...(loaded.problem === undefined ? {} : { problem: loaded.problem }),
@@ -511,6 +530,7 @@ const make = Effect.gen(function* () {
     readonly kind: MemoryKind;
     readonly why?: string;
     readonly projectWide: boolean;
+    readonly sourceThread: ScopedThreadRef;
   }) {
     return yield* writes
       .withPermits(1)(
@@ -541,6 +561,7 @@ const make = Effect.gen(function* () {
             kind: input.kind,
             status: "pending",
             source: "agent",
+            sourceThread: input.sourceThread,
             text: input.text.trim(),
             ...(input.why === undefined ? {} : { why: input.why }),
             created: date,
@@ -554,11 +575,13 @@ const make = Effect.gen(function* () {
   }, Effect.mapError(storageError));
 
   return MemoryStore.of({
-    changes: SubscriptionRef.changes(changes).pipe(
-      Stream.merge(Stream.tick("30 seconds").pipe(Stream.drop(1))),
-      Stream.mapEffect(() => snapshot),
-      Stream.changesWith((a, b) => Equal.equals(a, b)),
-    ),
+    changes: (statusOnly) =>
+      SubscriptionRef.changes(changes).pipe(
+        Stream.merge(Stream.tick("30 seconds").pipe(Stream.drop(1))),
+        Stream.mapEffect(() => snapshot),
+        Stream.map((value) => (statusOnly ? { ...value, projects: [], entries: [] } : value)),
+        Stream.changesWith((a, b) => Equal.equals(a, b)),
+      ),
     snapshot,
     edit,
     instructionsFor,

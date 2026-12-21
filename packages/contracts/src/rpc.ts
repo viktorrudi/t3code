@@ -1688,7 +1688,7 @@ const WsSharedThreadGroupsImportRpc = Rpc.make(WS_METHODS.sharedThreadGroupsImpo
 });
 
 const WsMemorySubscribeRpc = Rpc.make(WS_METHODS.memorySubscribe, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ statusOnly: Schema.optionalKey(Schema.Boolean) }),
   success: MemorySnapshot,
   error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
   stream: true,

@@ -3091,7 +3091,7 @@ export const layerWsRpc = (
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
-        [WS_METHODS.memorySubscribe]: () => memory.changes,
+        [WS_METHODS.memorySubscribe]: ({ statusOnly }) => memory.changes(statusOnly),
         [WS_METHODS.memoryEdit]: (input) => memory.edit(input),
         [WS_METHODS.sharedThreadGroupsSubscribe]: () =>
           sharedThreadGroups.changes.pipe(Stream.mapError(SharedThreadGroups.clientError)),

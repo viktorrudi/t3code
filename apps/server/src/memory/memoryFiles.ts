@@ -82,6 +82,7 @@ const FIELD_ORDER = [
   "revisit",
   "until",
   "evidence",
+  "sourceThread",
   "machines",
   "providers",
 ] as const satisfies ReadonlyArray<keyof MemoryEntry>;

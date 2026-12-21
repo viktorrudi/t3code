@@ -22,7 +22,7 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
-import { Picker, RuleBudget, type Choice } from "./MemoryControls";
+import { bindingKey, Picker, RuleBudget, type Choice } from "./MemoryControls";
 import { projectScope, scopeFor } from "./memory.logic";
 
 const isProjectSlug = Schema.is(MemoryProjectSlug);
@@ -178,11 +178,11 @@ export function BindProject({
   unbound: readonly EnvironmentProject[];
 }) {
   const gt = useGT();
-  const [id, setId] = useState<string>(unbound[0]?.id ?? "");
+  const [id, setId] = useState(unbound[0] ? bindingKey(unbound[0]) : "");
   const [target, setTarget] = useState("");
   const [domain, setDomain] = useState<MemoryDomain>("personal");
   const [customSlug, setCustomSlug] = useState<string | null>(null);
-  const project = unbound.find((item) => item.id === id);
+  const project = unbound.find((item) => bindingKey(item) === id);
   const existing = snapshot.projects.find((item) => projectScope(item) === target);
   const slug =
     customSlug ??
@@ -211,7 +211,7 @@ export function BindProject({
         <Picker
           label={gt("T3 project")}
           choices={unbound.map((item) => ({
-            value: item.id,
+            value: bindingKey(item),
             label: item.title,
             icon: <ProjectFavicon project={item} className="size-4" />,
           }))}
