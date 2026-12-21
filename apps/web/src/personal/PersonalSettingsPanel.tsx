@@ -1,3 +1,4 @@
+import { MemoryStoreSettings } from "./memory/MemoryStoreSettings";
 import { useGT } from "gt-react";
 import {
   SettingsPageContainer,
@@ -42,6 +43,7 @@ export function PersonalSettingsPanel() {
             />
           }
         />
+        <MemoryStoreSettings />
       </SettingsSection>
     </SettingsPageContainer>
   );

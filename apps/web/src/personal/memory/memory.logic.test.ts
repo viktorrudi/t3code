@@ -1,0 +1,63 @@
+import { MEMORY_RULE_BUDGET_BYTES, type MemoryEntry, type MemoryProject } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import { bindingFor, ruleBudget, scopeFor, swipeDecision } from "./memory.logic";
+
+const projects: MemoryProject[] = [
+  { domain: "personal", slug: "app", title: "App", match: { repositories: [], titles: ["App"] } },
+  {
+    domain: "work",
+    slug: "team",
+    title: "Team",
+    match: { repositories: ["git.example/team"], titles: [] },
+  },
+];
+const rule: MemoryEntry = {
+  id: "m-1234",
+  location: "personal/_all",
+  kind: "rule",
+  status: "active",
+  source: "user",
+  text: "é",
+  created: "2026-01-01",
+  updated: "2026-01-01",
+};
+
+describe("memory review", () => {
+  it("uses repository identity ahead of a conflicting display title", () => {
+    expect(bindingFor(projects, "App", "GIT.EXAMPLE/team")).toBe(projects[1]);
+    expect(bindingFor(projects, " app ")).toBe(projects[0]);
+    expect(bindingFor(projects, "Other")).toBeUndefined();
+  });
+
+  it("shows the tightest affected session for shared rules, including inherited UTF-8 bytes", () => {
+    const pending = { ...rule, location: "inbox", target: "work/team", status: "pending" } as const;
+    const snapshot = {
+      projects,
+      ruleBudgetBytes: MEMORY_RULE_BUDGET_BYTES,
+      entries: [
+        rule,
+        { ...rule, location: "work/_all", why: "why" },
+        { ...rule, location: "work/team" },
+        { ...rule, location: "personal/app", text: "abc" },
+        pending,
+      ],
+    };
+    expect(scopeFor(pending)).toBe("work/team");
+    expect(scopeFor({ ...rule, location: "inbox" })).toBeUndefined();
+    expect(ruleBudget(snapshot, "personal/_all")).toMatchObject({
+      scope: "work/team",
+      remaining: MEMORY_RULE_BUDGET_BYTES - 10,
+    });
+    expect(ruleBudget(snapshot, "personal/app")?.remaining).toBe(MEMORY_RULE_BUDGET_BYTES - 5);
+    expect(ruleBudget({ ...snapshot, projects: [] }, "work/_all")?.remaining).toBe(
+      MEMORY_RULE_BUDGET_BYTES - 8,
+    );
+  });
+
+  it("requires a deliberate horizontal swipe and never enables a rule by gesture", () => {
+    expect(swipeDecision(90, 20)).toBe("note");
+    expect(swipeDecision(-95, 8)).toBe("dismiss");
+    expect(swipeDecision(-70, 0)).toBeNull();
+    expect(swipeDecision(120, -80)).toBeNull();
+  });
+});

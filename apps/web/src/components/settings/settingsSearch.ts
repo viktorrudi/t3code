@@ -515,6 +515,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "sidebar-show-branches",
   },
   {
+    id: "memory-store-path",
+    title: msg("Memory store path"),
+    to: "/settings/personal",
+    targetId: "memory-store-path",
+  },
+  {
     id: "model-mentions",
     title: msg("Use @ to reference models"),
     to: "/settings/personal",
