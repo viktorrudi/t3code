@@ -99,10 +99,8 @@ export function PeerHealth({
   const query = useEnvironmentQuery(
     connected && canRead ? memorySnapshot({ environmentId, input: { statusOnly: true } }) : null,
   );
-  if (connection.phase === "available" || connection.phase === "connecting") return null;
-  if (connection.phase === "reconnecting" || connection.phase === "offline")
-    return <AfterSyncCycles label={label} problem="unverified" primary={primary} />;
-  if (!connected || !canRead || query.error)
+  if (!connected) return null;
+  if (!canRead || query.error)
     return <MemoryWarning label={label} problem="unverified" primary={primary} />;
   return query.data ? <SyncHealth snapshot={query.data} primary={primary} /> : null;
 }

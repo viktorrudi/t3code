@@ -111,11 +111,7 @@ export const memoryInstructionText = (input: {
       rules: entries.filter((entry) => entry.kind === "rule"),
     }))
     .filter((group) => group.rules.length > 0);
-  const notes = input.groups.reduce(
-    (total, group) => total + group.entries.filter((entry) => entry.kind === "note").length,
-    0,
-  );
-  if (rules.length === 0 && notes === 0) return null;
+  if (!input.groups.some((group) => group.entries.length > 0)) return null;
   const lines = ["Follow these user-approved T3 decisions unless the current request conflicts."];
   for (const group of rules) {
     lines.push("", `${group.label}:`);
@@ -125,9 +121,7 @@ export const memoryInstructionText = (input: {
   }
   lines.push(
     "",
-    notes > 0
-      ? `Use memory_search for relevant details from ${notes} saved ${notes === 1 ? "note" : "notes"}.`
-      : "Search past notes with the memory_search tool when it is available.",
+    "Search past notes with the memory_search tool when it is available.",
     "When the user makes a decision that should last beyond this task, propose it with memory_suggest. It is saved only after the user approves it in T3.",
   );
   return lines.join("\n");

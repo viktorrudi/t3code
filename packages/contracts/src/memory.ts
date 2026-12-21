@@ -97,6 +97,7 @@ export const MemorySnapshot = Schema.Struct({
   /** Unlike the edit revision, excludes the environment-local checkout path. */
   contentRevision: Schema.optionalKey(Schema.String),
   available: Schema.Boolean,
+  unconfigured: Schema.optionalKey(Schema.Boolean),
   storePath: Schema.String,
   /** Why the store cannot be read, when `available` is false. */
   problem: Schema.optionalKey(Schema.String),

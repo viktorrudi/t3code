@@ -86,7 +86,7 @@ export class MemoryStore extends Context.Service<
       readonly why?: string;
       readonly projectWide: boolean;
       readonly sourceThread: ScopedThreadRef;
-    }) => Effect.Effect<{ readonly id: MemoryEntryId; readonly target: MemoryScope }, MemoryError>;
+    }) => Effect.Effect<{ readonly id: MemoryEntryId; readonly target?: MemoryScope }, MemoryError>;
   }
 >()("t3/memory/MemoryStore") {}
 
@@ -97,6 +97,7 @@ const today = DateTime.now.pipe(Effect.map((now) => DateTime.formatIso(now).slic
 interface LoadedStore {
   readonly root: string;
   readonly problem?: string;
+  readonly unconfigured?: boolean;
   readonly projects: ReadonlyArray<MemoryProject>;
 
   readonly entries: ReadonlyArray<MemoryEntry>;
@@ -128,13 +129,14 @@ const make = Effect.gen(function* () {
     Boolean,
   );
 
+  const defaultRoot = path.join(home, DEFAULT_STORE);
   const storeRoot = settings.getSettings.pipe(
     Effect.map((current) => {
       const configured = current.memoryStorePath.trim();
-      if (configured === "") return path.join(home, DEFAULT_STORE);
+      if (configured === "") return defaultRoot;
       return configured.startsWith("~/") ? path.join(home, configured.slice(2)) : configured;
     }),
-    Effect.orElseSucceed(() => path.join(home, DEFAULT_STORE)),
+    Effect.orElseSucceed(() => defaultRoot),
   );
 
   const fingerprint = (value: string) =>
@@ -143,6 +145,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.map(Hex.encode), Effect.orDie);
   const readText = (file: string) => fs.readFileString(file);
 
+  let hasStore = false;
   const load = Effect.fn("MemoryStore.load")(function* (session?: MemorySessionQuery) {
     const root = yield* storeRoot;
     const unavailable = (problem: string): LoadedStore => ({
@@ -156,45 +159,58 @@ const make = Effect.gen(function* () {
     const exists = yield* fs
       .exists(path.join(root, "projects.json"))
       .pipe(Effect.orElseSucceed(() => false));
-    if (!exists) return unavailable(`No memory store at ${root}.`);
+    if (!exists)
+      return {
+        ...unavailable(`No memory store at ${root}.`),
+        unconfigured:
+          !hasStore &&
+          root === defaultRoot &&
+          !(yield* fs.exists(root).pipe(Effect.orElseSucceed(() => true))),
+      };
+    hasStore = true;
     const projectsContent = yield* readText(path.join(root, "projects.json")).pipe(
       Effect.orElseSucceed(() => ""),
     );
     const projects = parseProjectsFile(projectsContent);
-    const invalid: Array<{ path: string; problem: string }> = [];
+    const invalid = new Map<string, string>();
     if (projects._tag === "invalid") return unavailable(projects.problem);
     const entries: Array<MemoryEntry> = [];
     const contents = [projectsContent];
     const scopes = session && memoryScopesFor(resolveMemoryProject(projects.projects, session));
-    const seen = new Set<string>();
+    // A merge can leave the same id in two scopes. Check names across scopes without
+    // opening the contents of files outside this session's domain.
+    const seen = new Map<string, string>();
+    const duplicates = new Set<string>();
     for (const top of ENTRY_ROOTS) {
-      if (scopes && !scopes.some((scope) => scope.startsWith(top + "/"))) continue;
       const folders =
         top === "inbox"
           ? [""]
           : yield* fs.readDirectory(path.join(root, top)).pipe(Effect.orElseSucceed(() => []));
       for (const folder of [...folders].sort()) {
-        if (scopes && !scopes.includes(`${top}/${folder}`)) continue;
         const directory = path.join(root, top, folder);
         const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
         for (const name of [...names].sort()) {
           if (!name.endsWith(".md")) continue;
           const relative = folder === "" ? `${top}/${name}` : `${top}/${folder}/${name}`;
+          const previous = seen.get(name);
+          if (previous !== undefined) {
+            const problem = "Duplicate memory id. Reconcile both files before using this memory.";
+            invalid.set(previous, problem);
+            duplicates.add(name);
+            invalid.set(relative, problem);
+          } else seen.set(name, relative);
+          if (scopes && !scopes.includes(`${top}/${folder}`)) continue;
           const content = yield* readText(path.join(directory, name)).pipe(
             Effect.orElseSucceed(() => null),
           );
           if (content === null) {
-            invalid.push({ path: relative, problem: "Cannot read file." });
+            if (previous === undefined) invalid.set(relative, "Cannot read file.");
             continue;
           }
           contents.push(relative, content);
           const parsed = parseEntryFile(relative, content);
-          if (parsed._tag === "entry") {
-            if (seen.has(parsed.entry.id))
-              return unavailable(`Duplicate memory id ${parsed.entry.id}.`);
-            seen.add(parsed.entry.id);
-            entries.push(parsed.entry);
-          } else invalid.push({ path: relative, problem: parsed.problem });
+          if (parsed._tag === "entry") entries.push(parsed.entry);
+          else if (previous === undefined) invalid.set(relative, parsed.problem);
         }
       }
     }
@@ -202,8 +218,8 @@ const make = Effect.gen(function* () {
     return {
       root,
       projects: projects.projects,
-      entries,
-      invalid,
+      entries: entries.filter((entry) => !duplicates.has(entry.id + ".md")),
+      invalid: Array.from(invalid, ([path, problem]) => ({ path, problem })),
       contentRevision,
       revision: yield* fingerprint(root + "\0" + contentRevision),
     } satisfies LoadedStore;
@@ -216,8 +232,9 @@ const make = Effect.gen(function* () {
     );
 
   const syncStatus = Effect.fn("MemoryStore.syncStatus")(function* (root: string) {
-    const revision = yield* git(root, ["rev-parse", "--short", "HEAD"]);
-    if (revision === null) return null;
+    const info = yield* git(root, ["rev-parse", "--absolute-git-dir", "--short", "HEAD"]);
+    const [gitDir, revision] = info?.split(/\r?\n/) ?? [];
+    if (!gitDir || !revision) return null;
     const [committedAt, porcelain, ahead] = yield* Effect.all(
       [
         git(root, ["log", "-1", "--format=%cI"]),
@@ -226,13 +243,11 @@ const make = Effect.gen(function* () {
       ],
       { concurrency: "unbounded" },
     );
-    const fetchHead = yield* fs.stat(path.join(root, ".git", "FETCH_HEAD")).pipe(
+    const fetchHead = yield* fs.stat(path.join(gitDir, "FETCH_HEAD")).pipe(
       Effect.map((info) => Option.getOrUndefined(info.mtime)),
       Effect.orElseSucceed(() => undefined),
     );
-    const stalledSince = yield* readText(
-      path.join(root, ".git", "store-sync", "stalled-since"),
-    ).pipe(
+    const stalledSince = yield* readText(path.join(gitDir, "store-sync", "stalled-since")).pipe(
       Effect.map((text) =>
         /^\d{1,11}$/.test(text.trim())
           ? DateTime.formatIso(DateTime.makeUnsafe(Number(text) * 1000))
@@ -259,6 +274,7 @@ const make = Effect.gen(function* () {
     revision: loaded.revision,
     ...(loaded.contentRevision ? { contentRevision: loaded.contentRevision } : {}),
     available: loaded.problem === undefined,
+    ...(loaded.unconfigured ? { unconfigured: true } : {}),
     storePath: loaded.root,
     ...(loaded.problem === undefined ? {} : { problem: loaded.problem }),
     machine,
@@ -281,6 +297,12 @@ const make = Effect.gen(function* () {
     relative: string,
     content: string,
   ) {
+    if (yield* fs.exists(path.join(root, ".sync-blocked"))) {
+      return yield* new MemoryError({
+        reason: "unavailable",
+        detail: "Resolve the memory sync block before saving changes.",
+      });
+    }
     const target = path.join(root, relative);
     yield* fs.makeDirectory(path.dirname(target), { recursive: true });
     const temporary = `${target}.${yield* suffix}.tmp`;
@@ -458,6 +480,7 @@ const make = Effect.gen(function* () {
           return yield* new MemoryError({ reason: "unavailable", detail: loaded.problem });
         }
         if (loaded.revision !== input.expectedRevision) {
+          yield* changed;
           return yield* new MemoryError({ reason: "conflict" });
         }
         yield* applyEdit(loaded, input);
@@ -540,24 +563,26 @@ const make = Effect.gen(function* () {
             return yield* new MemoryError({ reason: "unavailable", detail: loaded.problem });
           }
           const project = resolveMemoryProject(loaded.projects, input.session);
-          const scopes = memoryScopesFor(project);
-          const target: MemoryScope = input.projectWide
-            ? project?.domain === "work"
-              ? "work/_all"
-              : "personal/_all"
-            : (scopes.at(-1) ?? "personal/_all");
+          const target: MemoryScope | undefined = project
+            ? `${project.domain}/${input.projectWide ? "_all" : project.slug}`
+            : undefined;
+          const destination = target ? { target } : {};
           const normalizedText = input.text.trim().toLowerCase();
           const duplicate = loaded.entries.find(
             (entry) =>
               entry.text.trim().toLowerCase() === normalizedText &&
-              (entry.location === target || entry.target === target),
+              (target
+                ? entry.location === target || entry.target === target
+                : entry.location === "inbox" &&
+                  !entry.target &&
+                  Equal.equals(entry.sourceThread, input.sourceThread)),
           );
-          if (duplicate !== undefined) return { id: duplicate.id, target };
+          if (duplicate !== undefined) return { id: duplicate.id, ...destination };
           const date = yield* today;
           const suggestion: MemoryEntry = {
             id: yield* newId(date),
             location: "inbox",
-            target,
+            ...destination,
             kind: input.kind,
             status: "pending",
             source: "agent",
@@ -568,19 +593,30 @@ const make = Effect.gen(function* () {
             updated: date,
           };
           yield* putEntry(loaded, undefined, suggestion);
-          return { id: suggestion.id, target };
+          return { id: suggestion.id, ...destination };
         }),
       )
       .pipe(Effect.tap(() => changed));
   }, Effect.mapError(storageError));
 
+  const snapshots = yield* SubscriptionRef.changes(changes).pipe(
+    Stream.merge(Stream.tick("30 seconds").pipe(Stream.drop(1))),
+    Stream.mapEffect(() => snapshot),
+    Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }),
+  );
   return MemoryStore.of({
     changes: (statusOnly) =>
-      SubscriptionRef.changes(changes).pipe(
-        Stream.merge(Stream.tick("30 seconds").pipe(Stream.drop(1))),
-        Stream.mapEffect(() => snapshot),
+      snapshots.pipe(
         Stream.map((value) => (statusOnly ? { ...value, projects: [], entries: [] } : value)),
-        Stream.changesWith((a, b) => Equal.equals(a, b)),
+        Stream.changesWith((a, b) =>
+          statusOnly
+            ? Equal.equals(a, b)
+            : a.revision === b.revision &&
+              a.storePath === b.storePath &&
+              a.problem === b.problem &&
+              a.sync?.blocked === b.sync?.blocked &&
+              Equal.equals(a.invalid, b.invalid),
+        ),
       ),
     snapshot,
     edit,

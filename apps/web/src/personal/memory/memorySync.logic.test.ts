@@ -26,6 +26,10 @@ describe("shared memory sync", () => {
     expect(
       syncProblem({ ...healthy, sync: { ...sync, stalledSince: "2026-12-21T10:57:00Z" } }, now),
     ).toBeNull();
+    const unused = { ...healthy, available: false, unconfigured: true, sync: null };
+    expect(syncProblem(unused, now, healthy)).toBeNull();
+    expect(syncProblem(unused, now)).toBe("unavailable");
+    expect(syncProblem({ ...unused, unconfigured: false }, now, healthy)).toBe("unavailable");
     const peer = { ...healthy, contentRevision: "different" };
     expect(syncProblem({ ...peer, sync: { ...sync, pendingChanges: 1 } }, now, healthy)).toBe(
       "propagating",

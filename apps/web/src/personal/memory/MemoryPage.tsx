@@ -116,7 +116,6 @@ function EnvironmentMemory({
       environmentId={environmentId}
       live={snapshot}
       canEdit={canEdit}
-      refresh={query.refresh}
     />
   );
 }
@@ -129,16 +128,22 @@ function SyncAlerts({
   environmentId: EnvironmentId;
 }) {
   const { environments } = useEnvironments();
-  const peers = environments.filter((item) => item.environmentId !== environmentId);
+  const status = useEnvironmentQuery(
+    memorySnapshot({ environmentId, input: { statusOnly: true } }),
+  );
+  const primary = status.data?.revision === snapshot.revision ? status.data : snapshot;
+  const peers = environments.filter(
+    (item) => item.environmentId !== environmentId && item.connection.phase === "connected",
+  );
   const readable = useEnvironmentsWithScope(peers, AuthOrchestrationReadScope);
   return (
     <>
-      <SyncHealth snapshot={snapshot} />
+      <SyncHealth snapshot={primary} />
       {peers.map((item) => (
         <PeerHealth
           key={item.environmentId}
           environment={item}
-          primary={snapshot}
+          primary={primary}
           canRead={readable.has(item.environmentId)}
         />
       ))}
@@ -146,18 +151,16 @@ function SyncAlerts({
   );
 }
 
-type Editor = { revision: string; target: "bind" | MemoryEntry | null };
+type Editor = { target: "bind" | MemoryEntry | null };
 
 function MemoryList({
   environmentId,
   live,
   canEdit,
-  refresh,
 }: {
   environmentId: EnvironmentId;
   live: MemorySnapshot;
   canEdit: boolean;
-  refresh: () => void;
 }) {
   const gt = useGT();
   const projects = useProjects();
@@ -187,7 +190,7 @@ function MemoryList({
     .sort((a, b) => b.updated.localeCompare(a.updated));
   const open = (target: Editor["target"]) => {
     setError(null);
-    setEditor({ target, revision: snapshot.revision });
+    setEditor({ target });
   };
   const close = () => {
     setError(null);
@@ -200,14 +203,13 @@ function MemoryList({
     setError(null);
     const result = await run({
       environmentId,
-      input: { expectedRevision: editor?.revision ?? snapshot.revision, edit },
+      input: { expectedRevision: snapshot.revision, edit },
     });
     setBusy(false);
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
       let message: string;
       if (isMemoryError(failure) && failure.reason === "conflict") {
-        refresh();
         message = gt("Memory changed. Review the latest version before trying again.");
       } else if (isMemoryError(failure) && failure.reason === "budget") {
         message = gt("Retire a rule or turn it into a note to make room.");
@@ -217,7 +219,7 @@ function MemoryList({
       return false;
     }
     setSaved({ base: live, result: result.value });
-    close();
+    if (edit.type === "create" || edit.type === "update" || edit.type === "bindProject") close();
     if (edit.type === "create" || edit.type === "reopen" || edit.type === "bindProject") {
       setStatus(edit.type === "reopen" ? "pending" : "active");
       setKind("");
@@ -231,7 +233,7 @@ function MemoryList({
     }
     return true;
   });
-  const disabled = busy || !canEdit;
+  const disabled = busy || !canEdit || snapshot.sync?.blocked != null;
   const shortcuts = [
     [["↑", "↓"], gt("Navigate")],
     [["A"], gt("Always apply")],
@@ -377,7 +379,12 @@ function MemoryList({
         (editor.target === "bind" ? (
           <BindProject {...dialog} unbound={unbound} />
         ) : (
-          <MemoryEditor {...dialog} entry={editor.target} initialScope={scope} />
+          <MemoryEditor
+            {...dialog}
+            entry={editor.target}
+            initialScope={scope}
+            onReview={() => setError(null)}
+          />
         ))}
     </>
   );

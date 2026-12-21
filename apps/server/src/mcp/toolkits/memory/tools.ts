@@ -59,7 +59,7 @@ export const MemoryToolkit = Toolkit.make(
       kind: Schema.optionalKey(MemoryKind),
       allProjects: Schema.optionalKey(Schema.Boolean),
     }),
-    success: Schema.Struct({ id: MemoryEntryId, target: MemoryScope }),
+    success: Schema.Struct({ id: MemoryEntryId, target: Schema.optionalKey(MemoryScope) }),
   })
     .annotate(Tool.Destructive, false)
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),

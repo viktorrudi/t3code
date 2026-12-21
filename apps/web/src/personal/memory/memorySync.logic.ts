@@ -2,7 +2,7 @@ import type { MemorySnapshot } from "@t3tools/contracts";
 
 type Health = Pick<
   MemorySnapshot,
-  "machine" | "available" | "contentRevision" | "sync" | "invalid"
+  "machine" | "available" | "unconfigured" | "contentRevision" | "sync" | "invalid"
 >;
 export type SyncProblem =
   | "blocked"
@@ -18,7 +18,7 @@ const hour = 60 * 60 * 1000;
 export function syncProblem(snapshot: Health, now: number, primary?: Health): SyncProblem | null {
   const { sync } = snapshot;
   if (sync?.blocked != null) return "blocked";
-  if (!snapshot.available) return "unavailable";
+  if (!snapshot.available) return primary && snapshot.unconfigured ? null : "unavailable";
   if (snapshot.invalid.length > 0) return "invalid";
   if (!sync) return "unverified";
   // store-sync retries temporary failures for an hour before asking for help.

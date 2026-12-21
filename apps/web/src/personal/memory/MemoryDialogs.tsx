@@ -7,6 +7,7 @@ import type {
   MemorySnapshot,
 } from "@t3tools/contracts";
 import { MemoryProjectSlug } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
@@ -94,12 +95,14 @@ function EditorDialog({
 export function MemoryEditor({
   entry,
   initialScope,
+  onReview,
   snapshot,
   scopes,
   ...props
 }: EditorProps & {
   entry: MemoryEntry | null;
   initialScope: string;
+  onReview: () => void;
 }) {
   const gt = useGT();
   const [scope, setScope] = useState(entry ? (scopeFor(entry) ?? "") : initialScope);
@@ -108,9 +111,23 @@ export function MemoryEditor({
   const [why, setWhy] = useState(entry?.why ?? "");
   const [revisit, setRevisit] = useState(entry?.revisit ?? "");
   const [until, setUntil] = useState(entry?.until ?? "");
+  const [reviewed, setReviewed] = useState(entry);
+  const latest = entry && snapshot.entries.find((item) => item.id === entry.id);
+  const changed = !Equal.equals(reviewed, latest);
+  const review = (version: MemoryEntry) => {
+    if (!reviewed) return;
+    if (scope === (scopeFor(reviewed) ?? "")) setScope(scopeFor(version) ?? "");
+    if (kind === reviewed.kind) setKind(version.kind);
+    if (text === reviewed.text) setText(version.text);
+    if (why === (reviewed.why ?? "")) setWhy(version.why ?? "");
+    if (revisit === (reviewed.revisit ?? "")) setRevisit(version.revisit ?? "");
+    if (until === (reviewed.until ?? "")) setUntil(version.until ?? "");
+    setReviewed(version);
+    onReview();
+  };
   const fields = { scope, kind, text: text.trim() };
   const edit: MemoryEdit | null =
-    !fields.text || !scopes.some((item) => item.value === scope)
+    changed || !fields.text || !scopes.some((item) => item.value === scope)
       ? null
       : entry
         ? {
@@ -123,7 +140,36 @@ export function MemoryEditor({
           }
         : { type: "create", ...fields, ...(why.trim() ? { why: why.trim() } : {}) };
   return (
-    <EditorDialog {...props} title={entry ? gt("Edit memory") : gt("New memory")} edit={edit}>
+    <EditorDialog
+      {...props}
+      error={changed ? null : props.error}
+      title={entry ? gt("Edit memory") : gt("New memory")}
+      edit={snapshot.sync?.blocked != null ? null : edit}
+    >
+      {changed && (
+        <div role="alert" className="space-y-2 rounded-lg border p-3 text-sm wrap-anywhere">
+          <p>{gt("Memory changed. Review the latest version before trying again.")}</p>
+          {latest && (
+            <>
+              <p className="text-xs text-muted-foreground">
+                {[
+                  scopes.find((item) => item.value === scopeFor(latest))?.label,
+                  latest.kind === "rule" ? gt("Rule") : gt("Note"),
+                  latest.until,
+                  latest.revisit,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              <p>{latest.text}</p>
+              {latest.why && <p>{latest.why}</p>}
+              <Button type="button" size="sm" variant="outline" onClick={() => review(latest)}>
+                {gt("Continue")}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       <Picker label={gt("Choose a project")} choices={scopes} value={scope} onChange={setScope} />
       <Picker<MemoryKind>
         label={gt("Kind")}
@@ -180,7 +226,7 @@ export function BindProject({
   const gt = useGT();
   const [id, setId] = useState(unbound[0] ? bindingKey(unbound[0]) : "");
   const [target, setTarget] = useState("");
-  const [domain, setDomain] = useState<MemoryDomain>("personal");
+  const [domain, setDomain] = useState<MemoryDomain | "">("");
   const [customSlug, setCustomSlug] = useState<string | null>(null);
   const project = unbound.find((item) => bindingKey(item) === id);
   const existing = snapshot.projects.find((item) => projectScope(item) === target);
@@ -194,18 +240,23 @@ export function BindProject({
     "";
   const repository = project?.repositoryIdentity?.canonicalKey;
   const duplicate = !target && snapshot.projects.some((item) => item.slug === slug);
+  const selectedDomain = existing?.domain ?? domain;
   const edit: MemoryEdit | null =
-    !project || (target ? !existing : duplicate || !isProjectSlug(slug))
+    !selectedDomain || !project || (target ? !existing : duplicate || !isProjectSlug(slug))
       ? null
       : {
           type: "bindProject",
           slug: existing?.slug ?? slug,
           title: existing?.title ?? project.title,
-          domain: existing?.domain ?? domain,
+          domain: selectedDomain,
           ...(repository ? { repository } : { projectTitle: project.title }),
         };
   return (
-    <EditorDialog {...props} title={gt("Bind project")} edit={edit}>
+    <EditorDialog
+      {...props}
+      title={gt("Bind project")}
+      edit={snapshot.sync?.blocked != null ? null : edit}
+    >
       <div className="space-y-1">
         {gt("T3 project")}
         <Picker
@@ -218,6 +269,8 @@ export function BindProject({
           value={id}
           onChange={(next) => {
             setId(next);
+            setDomain("");
+            setTarget("");
             setCustomSlug(null);
           }}
         />
@@ -239,7 +292,7 @@ export function BindProject({
       </div>
       {!target && (
         <>
-          <Picker<MemoryDomain>
+          <Picker<MemoryDomain | "">
             label={gt("Domain")}
             choices={[
               { value: "personal", label: gt("Personal") },

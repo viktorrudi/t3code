@@ -91,7 +91,7 @@ it.live(
         expect(yield* store.instructionsFor(session)).toBeNull();
         const search = store.search({ session, query: "staging", limit: 5 });
         expect(yield* search).toEqual([]);
-        const accept = { type: "accept", id, scope: target, kind: "rule" } as const;
+        const accept = { type: "accept", id, scope: "work/app", kind: "rule" } as const;
         expect(
           (yield* store
             .edit({ expectedRevision: project.revision, edit: accept })
@@ -140,6 +140,76 @@ it.live(
           edit: { type: "update", id, status: "retired" },
         });
         expect(yield* search).toEqual([]);
+        const unbound = { ...session, repositoryKey: null };
+        for (const projectWide of [true, false]) {
+          const suggestion = yield* store.suggest({
+            session: unbound,
+            projectWide,
+            sourceThread,
+            kind: "rule",
+            text: "Private decision " + projectWide,
+          });
+          expect(suggestion.target).toBeUndefined();
+          expect(
+            (yield* store.snapshot).entries.find((item) => item.id === suggestion.id)?.target,
+          ).toBeUndefined();
+        }
+        const current = yield* store.snapshot;
+        const clean = yield* store.edit({
+          expectedRevision: current.revision,
+          edit: {
+            type: "create",
+            kind: "rule",
+            scope: "personal/_all",
+            text: "Keep responses short.",
+          },
+        });
+        const duplicatePath = root + "/personal/_all/" + id + ".md";
+        const originalPath = root + "/work/_all/" + id + ".md";
+        const contents = yield* fs.readFileString(originalPath);
+        yield* fs.writeFileString(
+          duplicatePath,
+          contents.replace("status: retired", "status: active"),
+        );
+        const merged = yield* store.snapshot;
+        expect(merged.available).toBe(true);
+        expect(merged.invalid.map((item) => item.path).sort()).toEqual([
+          "personal/_all/" + id + ".md",
+          "work/_all/" + id + ".md",
+        ]);
+        expect(merged.entries.some((item) => item.id === id)).toBe(false);
+        expect(yield* store.instructionsFor(session)).toContain("Keep responses short.");
+        expect(yield* store.search({ session: unbound, query: "staging", limit: 5 })).toEqual([]);
+        yield* fs.remove(duplicatePath);
+        yield* fs.writeFileString(root + "/.sync-blocked", "Conflict");
+        expect(
+          (yield* store
+            .edit({
+              expectedRevision: clean.revision,
+              edit: { type: "update", id, status: "active" },
+            })
+            .pipe(Effect.flip)).reason,
+        ).toBe("unavailable");
+        expect(
+          (yield* store
+            .suggest({ session, projectWide: false, sourceThread, kind: "note", text: "Blocked" })
+            .pipe(Effect.flip)).reason,
+        ).toBe("unavailable");
+        expect((yield* store.snapshot).revision).toEqual(clean.revision);
+        yield* fs.remove(root + "/.sync-blocked");
+        const linked = yield* fs.makeTempDirectoryScoped();
+        yield* git.run({
+          command: "git",
+          args: ["-C", root, "worktree", "add", "--detach", linked, "HEAD"],
+        });
+        yield* fs.copyFile(root + "/projects.json", linked + "/projects.json");
+        const gitDir = (yield* git.run({
+          command: "git",
+          args: ["-C", linked, "rev-parse", "--absolute-git-dir"],
+        })).stdout.trim();
+        yield* fs.writeFileString(gitDir + "/FETCH_HEAD", "test");
+        yield* settings.updateSettings({ memoryStorePath: linked });
+        expect((yield* store.snapshot).sync?.hubExchangedAt).toBeTruthy();
       }).pipe(
         Effect.provide(
           MemoryStore.layer.pipe(

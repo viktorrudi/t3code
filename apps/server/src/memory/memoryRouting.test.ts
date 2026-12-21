@@ -110,7 +110,7 @@ describe("budgetAfter", () => {
 });
 
 describe("memoryInstructionText", () => {
-  it("lists rules by scope with reasons and counts notes", () => {
+  it("keeps instructions stable as searchable notes change", () => {
     const groups = sessionEntries(
       [
         entry("personal/_all", "Keep answers short", { why: "Asked repeatedly." }),
@@ -123,7 +123,12 @@ describe("memoryInstructionText", () => {
     const text = memoryInstructionText({ projects, groups });
     expect(text).toContain("All projects:\n- Keep answers short (Why: Asked repeatedly.)");
     expect(text).toContain("T3 Code:\n- Fork code goes in small modules");
-    expect(text).toContain("1 saved note");
+    expect(text).toContain("memory_search");
+    const rulesOnly = groups.map((group) => ({
+      ...group,
+      entries: group.entries.filter((item) => item.kind === "rule"),
+    }));
+    expect(memoryInstructionText({ projects, groups: rulesOnly })).toBe(text);
     expect(memoryInstructionText({ projects, groups: sessionEntries([], null, everywhere) })).toBe(
       null,
     );

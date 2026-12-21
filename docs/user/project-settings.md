@@ -311,8 +311,9 @@ needs every time, or **Save note** for a detail the agent can look up. Suggestio
 of sessions until you approve them. You can edit, move, retire or restore a decision later.
 
 Personal rules for all projects also apply at work. Work rules stay in work projects.
-An unbound project gets only personal rules for all projects. Bind it to include its own
-decisions. If the combined rules exceed the 3 KB limit, shorten one or change it to a note.
+An unbound project gets only personal rules for all projects. Its suggestions need a
+destination before you can approve them. Choose **Personal** or **Work** when binding the
+project. If the combined rules exceed the 3 KB limit, shorten one or change it to a note.
 
 On a phone, swipe right to save a note or left to dismiss a suggestion. You can undo a
 dismissal from the confirmation. Open the card’s **⋯** menu for all actions, including
@@ -321,5 +322,8 @@ it came from. Imported memories can show a file reference under **Source**.
 
 All providers use the same project memory. Each environment syncs its local copy through
 the private hub. If sync needs attention, use **Copy debug prompt** in the alert and paste it
-into a trusted agent session. The prompt omits memory text. Changes affect future turns.
+into a trusted agent session. The prompt omits memory text. If sync creates two copies of
+one decision, both stay out of sessions until you resolve the conflict.
+
+Changes affect future turns.
 They cannot remove text an agent has already seen in a conversation.
