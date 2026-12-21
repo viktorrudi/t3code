@@ -77,6 +77,7 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./patternReader.ts";
 export * from "./threadGroups.ts";
+export * from "./memory.ts";
 export * from "./threadTickets.ts";
 
 export * from "./preparedUpdates.ts";

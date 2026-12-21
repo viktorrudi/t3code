@@ -1506,6 +1506,8 @@ export const ServerSettings = Schema.Struct({
   threadGroupsAuthorityEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** Shared memory store checkout; empty uses `~/Documents/Repositories/memory-store`. */
+  memoryStorePath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /**
    * Beta: links to the user's other machines, both ways. Off refuses new links, calls over links
    * and tasks on another machine; tasks already running there finish.
@@ -1961,6 +1963,7 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   jiraDeliveryAuthorityEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   threadGroupsAuthorityEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
+  memoryStorePath: Schema.optionalKey(Schema.String),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(

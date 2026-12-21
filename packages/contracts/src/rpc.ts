@@ -129,6 +129,7 @@ import {
   SharedThreadGroupsImportResult,
   SharedThreadGroupsError,
 } from "./threadGroups.ts";
+import { MemoryEditInput, MemoryError, MemorySnapshot } from "./memory.ts";
 import {
   AssetAccessError,
   AssetCreateUrlInput,
@@ -490,6 +491,8 @@ export const WS_METHODS = {
   sharedThreadGroupsEdit: "threadGroups.edit",
   sharedThreadGroupsImport: "threadGroups.import",
   threadGroupsGenerateTitle: "threadGroups.generateTitle",
+  memorySubscribe: "memory.subscribe",
+  memoryEdit: "memory.edit",
   threadTicketsSetLink: "threadTickets.setLink",
   threadTicketsSubscribe: "threadTickets.subscribe",
   threadTicketsSetDeployTarget: "threadTickets.setDeployTarget",
@@ -1684,6 +1687,18 @@ const WsSharedThreadGroupsImportRpc = Rpc.make(WS_METHODS.sharedThreadGroupsImpo
   error: Schema.Union([SharedThreadGroupsError, EnvironmentAuthorizationError]),
 });
 
+const WsMemorySubscribeRpc = Rpc.make(WS_METHODS.memorySubscribe, {
+  payload: Schema.Struct({}),
+  success: MemorySnapshot,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsMemoryEditRpc = Rpc.make(WS_METHODS.memoryEdit, {
+  payload: MemoryEditInput,
+  success: MemorySnapshot,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
 const WsThreadGroupsGenerateTitleRpc = Rpc.make(WS_METHODS.threadGroupsGenerateTitle, {
   payload: ThreadGroupTitleInput,
   success: ThreadGroupTitleResult,
@@ -2529,6 +2544,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSharedThreadGroupsEditRpc,
   WsSharedThreadGroupsImportRpc,
   WsThreadGroupsGenerateTitleRpc,
+  WsMemorySubscribeRpc,
+  WsMemoryEditRpc,
   WsThreadTicketsSetLinkRpc,
   WsThreadTicketsSubscribeRpc,
   WsThreadTicketsSetDeployTargetRpc,

@@ -58,6 +58,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.sharedThreadGroupsEdit]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedThreadGroupsImport]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadGroupsGenerateTitle]: AuthOrchestrationOperateScope,
+  [WS_METHODS.memorySubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.memoryEdit]: AuthOrchestrationOperateScope,
   // Changes the Jira issue with this environment's Jira credentials.
   [WS_METHODS.jiraTransitionIssue]: AuthOrchestrationOperateScope,
   // Moves the release's target, which the ticket skill's deploy daemon then acts on.
