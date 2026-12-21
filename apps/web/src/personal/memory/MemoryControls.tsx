@@ -29,11 +29,13 @@ export function Picker<T extends string>({
   value,
   choices,
   onChange,
+  size = "default",
 }: {
   label: string;
   value: T;
   choices: readonly Choice<T>[];
   onChange: (value: T) => void;
+  size?: "default" | "xs";
 }) {
   const selected = choices.find((item) => item.value === value);
   return (
@@ -43,7 +45,7 @@ export function Picker<T extends string>({
         if (next !== null) onChange(next);
       }}
     >
-      <SelectTrigger aria-label={label} className="w-full min-w-0">
+      <SelectTrigger aria-label={label} size={size} className="w-full min-w-0">
         <SelectValue>{selected ? <ChoiceLabel choice={selected} /> : label}</SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false}>

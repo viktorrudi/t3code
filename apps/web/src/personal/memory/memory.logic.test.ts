@@ -6,6 +6,7 @@ import {
   filterByScope,
   ruleBudget,
   scopeFor,
+  swipeAxis,
   swipeDecision,
 } from "./memory.logic";
 
@@ -82,9 +83,12 @@ describe("memory review", () => {
   });
 
   it("requires a deliberate horizontal swipe and never enables a rule by gesture", () => {
-    expect(swipeDecision(90, 20)).toBe("note");
-    expect(swipeDecision(-95, 8)).toBe("dismiss");
-    expect(swipeDecision(-70, 0)).toBeNull();
+    expect(swipeDecision(110, 20)).toBe("note");
+    expect(swipeDecision(-100, 8)).toBe("dismiss");
+    expect(swipeDecision(-90, 0)).toBeNull();
     expect(swipeDecision(120, -80)).toBeNull();
+    expect(swipeAxis(6, 2)).toBeNull();
+    expect(swipeAxis(14, 4)).toBe("x");
+    expect(swipeAxis(12, 9)).toBe("y");
   });
 });

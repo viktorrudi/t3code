@@ -314,9 +314,10 @@ Personal rules for all projects also apply at work. Work rules stay in work proj
 An unbound project gets only personal rules for all projects. Bind it to include its own
 decisions. If the combined rules exceed the 3 KB limit, shorten one or change it to a note.
 
-On a phone, swipe a suggestion right to save a note or left to dismiss it. Tap **Always apply**
-to approve a rule. Open a suggestion’s thread link to see the conversation it came from.
-Imported memories can show a file reference under **Source**.
+On a phone, swipe right to save a note or left to dismiss a suggestion. You can undo a
+dismissal from the confirmation. Open the card’s **⋯** menu for all actions, including
+**Always apply** to approve a rule. Open a suggestion’s thread link to see the conversation
+it came from. Imported memories can show a file reference under **Source**.
 
 All providers use the same project memory. Each environment syncs its local copy through
 the private hub. If sync needs attention, use **Copy debug prompt** in the alert and paste it

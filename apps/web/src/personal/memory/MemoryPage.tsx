@@ -19,6 +19,7 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { toastManager } from "~/components/ui/toast";
 import { Button } from "~/components/ui/button";
+import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { isElectron } from "~/env";
 import { useProjects } from "~/state/entities";
@@ -27,6 +28,7 @@ import { editMemory, memorySnapshot } from "~/state/memory";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { Picker, RuleBudget, useMemoryProjects } from "./MemoryControls";
 import { BindProject, MemoryEditor } from "./MemoryDialogs";
 import { MemoryRow } from "./MemoryRow";
@@ -191,8 +193,9 @@ function MemoryList({
     setError(null);
     setEditor(null);
   };
-  async function save(edit: MemoryEdit) {
-    if (busy || !canEdit) return;
+  // Undo toasts call this after the snapshot has moved on, so it must read the latest revision.
+  const save = useStableCallback(async (edit: MemoryEdit) => {
+    if (busy || !canEdit) return false;
     setBusy(true);
     setError(null);
     const result = await run({
@@ -211,7 +214,7 @@ function MemoryList({
       } else message = formatEnvironmentQueryError(result.cause);
       if (editor) setError(message);
       else toastManager.add({ type: "error", title: message });
-      return;
+      return false;
     }
     setSaved({ base: live, result: result.value });
     close();
@@ -226,13 +229,21 @@ function MemoryList({
             : "",
       );
     }
-  }
+    return true;
+  });
   const disabled = busy || !canEdit;
+  const shortcuts = [
+    [["↑", "↓"], gt("Navigate")],
+    [["A"], gt("Always apply")],
+    [["N"], gt("Save note")],
+    [["D"], gt("Dismiss")],
+    [["E"], gt("Edit")],
+  ] as const;
   const dialog = { snapshot, scopes, busy, error, onClose: close, save };
   return (
     <>
       <SyncAlerts snapshot={snapshot} environmentId={environmentId} />
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1 @sm:gap-2">
         <Button
           variant={status === "pending" ? "secondary" : "ghost-muted"}
           aria-pressed={status === "pending"}
@@ -257,16 +268,27 @@ function MemoryList({
         >
           {gt("Active")}
         </Button>
-        <div className="flex flex-wrap items-center gap-2 @lg:ml-auto">
+        <div className="ms-auto flex shrink-0 items-center gap-2">
           {unbound.length > 0 && (
-            <Button variant="outline" disabled={disabled} onClick={() => open("bind")}>
+            <Button
+              variant="outline"
+              disabled={disabled}
+              aria-label={gt("Bind project")}
+              title={gt("Bind project")}
+              onClick={() => open("bind")}
+            >
               <LinkIcon />
-              {gt("Bind project")}
+              <span className="hidden @2xl:inline">{gt("Bind project")}</span>
             </Button>
           )}
-          <Button disabled={disabled} onClick={() => open(null)}>
+          <Button
+            disabled={disabled}
+            aria-label={gt("New memory")}
+            title={gt("New memory")}
+            onClick={() => open(null)}
+          >
             <PlusIcon />
-            {gt("New memory")}
+            <span className="hidden @2xl:inline">{gt("New memory")}</span>
           </Button>
         </div>
       </div>
@@ -305,16 +327,24 @@ function MemoryList({
       ) : (
         (status === "pending" || !status) &&
         rows.some((item) => item.status === "pending") && (
-          <div className="space-y-1 text-xs text-muted-foreground">
-            <p className="text-sm text-foreground">
+          <div className="space-y-1.5 text-xs text-muted-foreground">
+            <p>
               {gt(
                 "“Always apply” sends a rule on every turn. “Save note” keeps it available for agents to search.",
               )}
             </p>
-            <p className="hidden @lg:pointer-fine:block">
-              {gt(
-                "Focus a suggestion · ↑ ↓ navigate · A always apply · N save note · D dismiss · E edit",
-              )}
+            <p className="hidden flex-wrap items-center gap-x-3 gap-y-1 @lg:pointer-fine:flex">
+              <span>{gt("Click a suggestion, then press")}</span>
+              {shortcuts.map(([keys, label]) => (
+                <span key={label} className="inline-flex items-center gap-1">
+                  <KbdGroup>
+                    {keys.map((key) => (
+                      <Kbd key={key}>{key}</Kbd>
+                    ))}
+                  </KbdGroup>
+                  {label}
+                </span>
+              ))}
             </p>
             <p className="@lg:pointer-fine:hidden">
               {gt("Swipe right to save a note or left to dismiss.")}
@@ -326,7 +356,8 @@ function MemoryList({
         <div className="space-y-2">
           {rows.map((entry) => (
             <MemoryRow
-              key={entry.id}
+              // A new status remounts the row, clearing any swipe offset.
+              key={`${entry.id}:${entry.status}`}
               entry={entry}
               scopes={scopes}
               status={status ? "" : statuses[entry.status]}

@@ -66,8 +66,16 @@ export function ruleBudget(
   return totals.sort((left, right) => left.remaining - right.remaining)[0];
 }
 
+export const SWIPE_COMMIT_DISTANCE = 96;
+
+// A touch picks an axis once it has moved far enough to tell a swipe from a scroll.
+export function swipeAxis(x: number, y: number) {
+  if (Math.hypot(x, y) < 10) return null;
+  return Math.abs(x) > 2 * Math.abs(y) ? "x" : "y";
+}
+
 export function swipeDecision(x: number, y: number) {
-  if (Math.abs(x) < 80 || Math.abs(x) < 2 * Math.abs(y)) return null;
+  if (Math.abs(x) < SWIPE_COMMIT_DISTANCE || Math.abs(x) < 2 * Math.abs(y)) return null;
   return x < 0 ? "dismiss" : "note";
 }
 
