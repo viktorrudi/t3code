@@ -86,6 +86,7 @@ private final class ComposerTextView: UITextView {
   ])
 
   var onPasteImages: (([String]) -> Void)?
+  var imagePasteGeneration = 0
   var onPasteContext: (([String: String]) -> Void)?
   var onPasteText: ((String, NSRange) -> Void)?
   var clipboardFragment = ""
@@ -308,6 +309,7 @@ private final class ComposerTextView: UITextView {
   }
 
   func loadImages(from providers: [NSItemProvider]) {
+    let generation = imagePasteGeneration
     let group = DispatchGroup()
     let lock = NSLock()
     var images = [(data: Data, fileExtension: String)?](repeating: nil, count: providers.count)
@@ -336,7 +338,7 @@ private final class ComposerTextView: UITextView {
     }
 
     group.notify(queue: .main) { [weak self] in
-      guard let self, !self.isReadOnly else {
+      guard let self, self.imagePasteGeneration == generation, !self.isReadOnly, self.isEditable else {
         return
       }
       let urls = images.compactMap { $0 }.compactMap {
@@ -490,7 +492,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   private var nativeEventCount = 0
   // Count of the latest intercepted paste, so a flush can tell whether JS has received it.
   private var lastPasteEventCount = 0
-  private var hasControlledDocument = false
+  private var controlledDocumentTag: Int?
   private var resetGeneration = 0
   private var lastContentSize = CGSize.zero
   private var iconImages: [String: UIImage] = [:]
@@ -537,7 +539,8 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       }
     }
     textView.onPasteImages = { [weak self] urls in
-      self?.onComposerPasteImages(["uris": urls])
+      guard let self else { return }
+      self.onComposerPasteImages(["uris": urls, "resetGeneration": self.resetGeneration])
     }
     textView.onPasteContext = { [weak self] context in
       guard let self else { return }
@@ -565,7 +568,8 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       ])
     }
     textView.onSubmit = { [weak self] alternate in
-      self?.onComposerSubmit(["alternate": alternate])
+      guard let self else { return }
+      self.onComposerSubmit(["alternate": alternate, "resetGeneration": self.resetGeneration])
     }
     let contextTap = UITapGestureRecognizer(target: self, action: #selector(openContext(_:)))
     contextTap.cancelsTouchesInView = false
@@ -714,12 +718,18 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     }
     // A parent reset (a send clear) wins over native edits it could not see; JS drops their events
     // by generation, so the revision restarts where the parent last acknowledged.
-    let isReset = document.resetGeneration > resetGeneration
+    // Fabric assigns a tag before delivering props. A different editor can have an older
+    // generation and a lower revision, even when its first document is a native echo.
+    let isReset = controlledDocumentTag != tag || document.resetGeneration > resetGeneration
     guard isReset || document.mostRecentEventCount >= nativeEventCount else {
       return
     }
     if isReset {
+      // An item provider can complete after the view returns to the same draft.
+      textView.imagePasteGeneration += 1
+      controlledDocumentTag = tag
       resetGeneration = document.resetGeneration
+      selectionBeforeFocusingTap = nil
       // JS drops a paste from before the reset by generation, so the flush must not wait for it.
       lastPasteEventCount = 0
       endComposition()
@@ -727,10 +737,9 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     // iOS destroys this view under display: none and mounts a fresh one while JS keeps its
     // revision and draft. Continue from them, or JS drops every event the new view sends.
     nativeEventCount = document.mostRecentEventCount
-    if document.isNativeEcho && !isReset && hasControlledDocument && textView.serializedText() != document.value {
+    if document.isNativeEcho && !isReset && textView.serializedText() != document.value {
       return
     }
-    hasControlledDocument = true
     if tokensJson != document.tokensJson {
       tokensJson = document.tokensJson
       let nextTokens = decode([ComposerTokenPayload].self, from: document.tokensJson) ?? []

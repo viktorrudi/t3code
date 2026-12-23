@@ -60,6 +60,7 @@ type NativeSelectionEvent = NativeSyntheticEvent<{
 }>;
 
 type NativePasteImagesEvent = NativeSyntheticEvent<{
+  readonly resetGeneration: number;
   readonly uris: ReadonlyArray<string>;
 }>;
 
@@ -119,7 +120,9 @@ interface NativeComposerEditorProps extends ViewProps {
   readonly onComposerFocus?: () => void;
   readonly onComposerBlur?: () => void;
   readonly onReturnCaptured?: () => void;
-  readonly onComposerSubmit?: (event: NativeSyntheticEvent<{ alternate: boolean }>) => void;
+  readonly onComposerSubmit?: (
+    event: NativeSyntheticEvent<{ alternate: boolean; resetGeneration: number }>,
+  ) => void;
   readonly onComposerContentSizeChange?: (
     event: NativeSyntheticEvent<{ readonly width: number; readonly height: number }>,
   ) => void;
@@ -394,7 +397,10 @@ export function ComposerEditor({
         setMostRecentEventCount(acknowledgedEventCount);
         forceNativeEventRender((sequence) => sequence + 1);
       }}
-      onComposerPasteImages={(event) => onPasteImages?.(event.nativeEvent.uris)}
+      onComposerPasteImages={({ nativeEvent }) => {
+        if (nativeEvent.resetGeneration === readResetGeneration())
+          onPasteImages?.(nativeEvent.uris);
+      }}
       onComposerContextPress={(event) => props.onContextPress?.(event.nativeEvent)}
       onComposerPasteContext={(event) => {
         const paste = event.nativeEvent;
@@ -428,7 +434,10 @@ export function ComposerEditor({
       onComposerSubmit={
         onSubmit === undefined
           ? undefined
-          : (event) => onSubmit(event.nativeEvent.alternate === true)
+          : ({ nativeEvent }) => {
+              if (nativeEvent.resetGeneration === readResetGeneration())
+                onSubmit(nativeEvent.alternate === true);
+            }
       }
     />
   );

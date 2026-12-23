@@ -23,6 +23,12 @@ interface NativeProps {
   readonly controlledDocumentJson: string;
   readonly onComposerChange: (event: { readonly nativeEvent: NativeEvent }) => void;
   readonly onComposerSelectionChange: (event: { readonly nativeEvent: NativeEvent }) => void;
+  readonly onComposerPasteImages: (event: {
+    readonly nativeEvent: { uris: string[]; resetGeneration: number };
+  }) => void;
+  readonly onComposerSubmit: (event: {
+    readonly nativeEvent: { alternate: boolean; resetGeneration: number };
+  }) => void;
 }
 
 // Mirrors the iOS editor's revision and reset bookkeeping (T3ComposerEditorView.setControlledDocumentJson).
@@ -272,6 +278,43 @@ it.each(["host-a:other", "host-b:same"])(
     expect(native.text).toBe("other message");
   },
 );
+
+it("rejects images and keyboard submits queued before the editor switched drafts", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.createElement("div"));
+  await using _root = { [Symbol.asyncDispose]: async () => act(() => root.unmount()) };
+  const images = vi.fn();
+  const submit = vi.fn();
+  const open = (draftKey: string) =>
+    act(async () =>
+      root.render(
+        <RegistryContext.Provider value={appAtomRegistry}>
+          <ComposerEditor
+            draftKey={draftKey}
+            value=""
+            onChangeText={vi.fn()}
+            onPasteImages={images}
+            onSubmit={submit}
+          />
+        </RegistryContext.Provider>,
+      ),
+    );
+  const deliver = (resetGeneration: number) => {
+    native.props!.onComposerPasteImages({
+      nativeEvent: { uris: ["file:///photo.png"], resetGeneration },
+    });
+    native.props!.onComposerSubmit({ nativeEvent: { alternate: true, resetGeneration } });
+  };
+  await open("images:a");
+  const oldGeneration = native.resetGeneration;
+  await open("images:b");
+  deliver(oldGeneration);
+  expect(images).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+  deliver(native.resetGeneration);
+  expect(images).toHaveBeenCalledWith(["file:///photo.png"]);
+  expect(submit).toHaveBeenCalledWith(true);
+});
 
 async function renderFlushableComposer() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

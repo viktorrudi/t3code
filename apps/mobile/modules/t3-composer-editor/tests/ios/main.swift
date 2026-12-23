@@ -90,6 +90,24 @@ do {
   )
 }
 
+// A returning editor can get a view that previously belonged to a newer draft.
+do {
+  let view = makeEditor("")
+  view.tag = 11
+  view.setControlledDocumentJson(document("new task", revision: 5, resetGeneration: 8))
+  view.editor.insertText("!")
+  view.tag = 0
+  view.tag = 13
+  view.setControlledDocumentJson(document("original", revision: 1, resetGeneration: 3, isNativeEcho: true))
+  check(view.text == "original", "A different native editor's text was visible before focus")
+  check(view.readState()["eventCount"] as? Int == 1, "The returning editor inherited another revision")
+  view.editor.selectedRange = NSRange(location: 8, length: 0)
+  view.editor.insertText("?")
+  let typed = view.onComposerChange.payloads.last
+  check(typed?["value"] as? String == "original?", "Typing included another draft")
+  check(typed?["resetGeneration"] as? Int == 3, "The returning editor lost ownership of its edits")
+}
+
 // Without a reset, a payload behind the native revision still loses to newer typing.
 do {
   let view = makeEditor("ab")
@@ -221,6 +239,17 @@ private final class ImmediateImageProvider: NSItemProvider {
   }
 }
 
+// Image delivery is queued even for an immediate provider. Rebind before that callback runs.
+private let rebound = makeEditor("draft A")
+rebound.tag = 11
+rebound.setControlledDocumentJson(document("draft A", revision: 0, resetGeneration: 4))
+private let pendingImage = ImmediateImageProvider(image: image)
+rebound.editor.paste(itemProviders: [pendingImage])
+check(pendingImage.loadCount == 1, "The image provider never started")
+rebound.tag = 0
+rebound.tag = 13
+rebound.setControlledDocumentJson(document("draft B", revision: 0, resetGeneration: 2))
+
 private let pasteEditor = ComposerTextView()
 private let pasteProvider = ImmediateImageProvider(image: image)
 private var pastedImages: [[String]] = []
@@ -273,6 +302,12 @@ gifEditor.onPasteImages = { urls in
 
 // Inline provider completion places the attachment callback before this main-queue check.
 DispatchQueue.main.async {
+  for event in rebound.onComposerPasteImages.payloads {
+    for uri in event["uris"] as? [String] ?? [] {
+      if let url = URL(string: uri) { try? FileManager.default.removeItem(at: url) }
+    }
+  }
+  check(rebound.onComposerPasteImages.payloads.isEmpty, "A pending image reached the next editor")
   check(pastedImages.count == 1, "An accepted provider-based paste must emit exactly one attachment batch")
   check(pastedImages[0].count == 1, "One pasted image must produce one attachment")
   guard let url = URL(string: pastedImages[0][0]),

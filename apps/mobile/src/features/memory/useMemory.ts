@@ -93,9 +93,10 @@ export function useMemory() {
     if (!reason || reason === "propagating") return [];
     return [
       {
+        environmentId: host.environmentId,
         label: host.label,
         message: messages[reason],
-        prompt: repairPrompt(host.label, reason, status, other),
+        prompt: repairPrompt(`${host.label} (${host.environmentId})`, reason, status, other),
       },
     ];
   });

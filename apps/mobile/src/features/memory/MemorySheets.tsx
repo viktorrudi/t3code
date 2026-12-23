@@ -12,8 +12,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { useGT, useLocale } from "gt-react-native";
 import { useState, type ReactNode } from "react";
-import { Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, View } from "react-native";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -21,6 +20,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Sheet } from "../../components/ui/Sheet";
+import { FormScrollView } from "./FormScrollView";
 import { PickerField, RuleBudget, ScopeIcon, type MemoryScopeChoice } from "./MemoryControls";
 import { bindingKey, projectScope, scopeFor } from "@t3tools/client-runtime/memory";
 
@@ -66,7 +66,6 @@ function FormSheet(
   },
 ) {
   const gt = useGT();
-  const insets = useSafeAreaInsets();
   const { edit } = props;
   const cancel = () => {
     if (!props.dirty) {
@@ -83,15 +82,13 @@ function FormSheet(
   };
   return (
     // A swipe must not throw away a draft, so once something changed only Cancel leaves.
-    <Sheet title={props.title} onClose={props.onClose} dismissDisabled={props.busy || props.dirty}>
-      <ScrollView
-        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="gap-5 px-5 pt-3"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-      >
+    <Sheet
+      title={props.title}
+      onClose={props.onClose}
+      dismissDisabled={props.busy || props.dirty}
+      fullHeight
+    >
+      <FormScrollView>
         {props.children}
         {props.error ? <ErrorBanner message={props.error} /> : null}
         <View className="gap-1">
@@ -113,7 +110,7 @@ function FormSheet(
             onPress={cancel}
           />
         </View>
-      </ScrollView>
+      </FormScrollView>
     </Sheet>
   );
 }

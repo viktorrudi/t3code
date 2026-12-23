@@ -144,7 +144,7 @@ export function MemoryScreen() {
   const header = (
     <View className="gap-3 px-5 pt-1 pb-3">
       {memory.warnings.map((warning) => (
-        <MemoryWarning key={`${warning.label}:${warning.message}`} warning={warning} />
+        <MemoryWarning key={warning.environmentId} warning={warning} />
       ))}
       {snapshot && memory.error ? <ErrorBanner message={memory.error} /> : null}
       {snapshot ? (

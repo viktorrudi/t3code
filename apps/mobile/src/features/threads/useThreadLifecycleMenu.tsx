@@ -9,10 +9,13 @@ import {
 import { AuthOrchestrationOperateScope, eventSnoozeAllowed } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
+import { View } from "react-native";
 
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import * as Dialog from "../../components/ui/Dialog";
+import { useBarOverlap } from "../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../lib/clock";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useEnvironmentServerConfig, useProject } from "../../state/entities";
 import { jiraThreadAnnotationsAtom } from "../../state/jira";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -36,7 +39,11 @@ export function useThreadLifecycleMenu(
   const m = useMessages();
   const nowMs = useNowMinuteMs();
   const now = new Date(nowMs).toISOString();
+  const barOverlap = useBarOverlap();
+  const threadKey = thread ? scopedThreadKey(thread.environmentId, thread.id) : null;
   const [customSnoozeKey, setCustomSnoozeKey] = useState<string | null>(null);
+  // The header stays mounted across threads; a picker left open must not return with its thread.
+  if (customSnoozeKey !== null && customSnoozeKey !== threadKey) setCustomSnoozeKey(null);
   const { settleThread, snoozeThread, unsettleThread, unsnoozeThread } = useThreadListActions();
   const canOperate = useEnvironmentScope(
     thread?.environmentId ?? null,
@@ -86,7 +93,7 @@ export function useThreadLifecycleMenu(
     {
       id: "snooze:custom",
       title: gt("Custom…", { $context: "custom snooze time" }),
-      onPress: () => setCustomSnoozeKey(thread.id),
+      onPress: () => setCustomSnoozeKey(threadKey),
     },
     ...(eventAllowed("pull-request")
       ? thread.pullRequests
@@ -149,11 +156,18 @@ export function useThreadLifecycleMenu(
   return {
     items: [...items, ...context],
     sheet:
-      customSnoozeKey === thread.id ? (
-        <CustomSnoozeSheet
-          onClose={() => setCustomSnoozeKey(null)}
-          onSnooze={(snoozedUntil) => void snoozeThread(thread, snoozedUntil)}
-        />
+      customSnoozeKey === threadKey ? (
+        // The iOS popover opens beside its parent: a strip under the bar leaves it room below.
+        <View
+          collapsable={false}
+          pointerEvents="none"
+          style={{ position: "absolute", top: barOverlap, left: 0, right: 0, height: 1, zIndex: 1 }}
+        >
+          <CustomSnoozeSheet
+            onClose={() => setCustomSnoozeKey(null)}
+            onSnooze={(snoozedUntil) => void snoozeThread(thread, snoozedUntil)}
+          />
+        </View>
       ) : null,
   };
 }
