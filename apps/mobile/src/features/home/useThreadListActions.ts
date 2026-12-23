@@ -111,6 +111,7 @@ function liveThread(thread: EnvironmentThreadShell): EnvironmentThreadShell {
 }
 
 function useThreadActionExecutor(
+  runAction: typeof withThreadDismissal,
   onCompleted?: (action: ThreadListAction, thread: EnvironmentThreadShell) => void,
 ) {
   const archiveMutation = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
@@ -161,7 +162,7 @@ function useThreadActionExecutor(
       }
       if (action === "unsettle") ThreadUndo.invalidate("settle", key);
       onStarted?.();
-      const result = await withThreadDismissal(
+      const result = await runAction(
         key,
         async () =>
           action === "unsettle"
@@ -241,7 +242,7 @@ function confirmThreadDeletion(
   });
 }
 
-export function useThreadListActions(): {
+export function useThreadListActions(source: "list" | "header" = "list"): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -264,7 +265,10 @@ export function useThreadListActions(): {
   readonly renameThread: (thread: EnvironmentThreadShell) => void;
   readonly regenerateThreadTitle: (thread: EnvironmentThreadShell) => Promise<boolean>;
 } {
-  const executeAction = useThreadActionExecutor();
+  // A covered list can miss both a change and its undo, leaving a dismissed row at zero height.
+  const runAction: typeof withThreadDismissal =
+    source === "header" ? (_key, action) => action() : withThreadDismissal;
+  const executeAction = useThreadActionExecutor(runAction);
   const snoozeMutation = useAtomCommand(threadEnvironment.snooze, { reportFailure: false });
   const unsnoozeMutation = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
   const pinMutation = useAtomCommand(threadEnvironment.pin, { reportFailure: false });
@@ -421,7 +425,7 @@ export function useThreadListActions(): {
 
       selectionHaptic();
       const claim = ThreadUndo.begin("snooze", key);
-      const result = await withThreadDismissal(
+      const result = await runAction(
         key,
         () =>
           snoozeMutation({
@@ -472,7 +476,7 @@ export function useThreadListActions(): {
 
       selectionHaptic();
       ThreadUndo.invalidate("snooze", key);
-      const result = await withThreadDismissal(
+      const result = await runAction(
         key,
         () =>
           unsnoozeMutation({
@@ -525,7 +529,7 @@ export function useThreadListActions(): {
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(thread.environmentId, thread.id));
     ThreadUndo.invalidate("snooze", scopedThreadKey(thread.environmentId, thread.id));
-    const result = await withThreadDismissal(
+    const result = await runAction(
       scopedThreadKey(thread.environmentId, thread.id),
       () =>
         pinMutation({
@@ -562,7 +566,7 @@ export function useThreadListActions(): {
     selectionHaptic();
     const plan = ThreadUndo.planThreadUndo("unpin", thread);
     const claim = ThreadUndo.begin("pin", scopedThreadKey(thread.environmentId, thread.id));
-    const result = await withThreadDismissal(
+    const result = await runAction(
       scopedThreadKey(thread.environmentId, thread.id),
       () =>
         unpinMutation({
@@ -873,7 +877,7 @@ export function useArchivedThreadListActions(
   const handleCompleted = (_action: ThreadListAction, thread: EnvironmentThreadShell) => {
     onCompleted(thread);
   };
-  const executeAction = useThreadActionExecutor(handleCompleted);
+  const executeAction = useThreadActionExecutor(withThreadDismissal, handleCompleted);
   const unarchiveThread = (thread: EnvironmentThreadShell) => {
     void executeAction("unarchive", thread);
   };

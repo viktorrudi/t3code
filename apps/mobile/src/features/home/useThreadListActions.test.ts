@@ -185,6 +185,7 @@ vi.mock("../../state/threads", () => ({
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { composerDraftsAtom } from "../../state/use-composer-drafts";
+import { registerThreadDismissal } from "./thread-dismissal";
 import { dismissThreadUndoNotice, readThreadUndoNotice } from "./thread-undo-notice";
 import { useThreadListActions } from "./useThreadListActions";
 
@@ -424,6 +425,38 @@ describe("thread reorder connection availability", () => {
 });
 
 describe("thread action undo", () => {
+  it.each([
+    ["snoozeThread", "unsnoozeThread", "snooze", "unsnooze"],
+    ["settleThread", "unsettleThread", "settle", "unsettle"],
+  ] as const)(
+    "keeps a covered row visible after header %s and its reversal",
+    async (start, reverse, action, inverse) => {
+      const thread = makeThread();
+      const dismiss = vi.fn(() => ({ finished: Promise.resolve(), restore: vi.fn() }));
+      const unregister = registerThreadDismissal(`${thread.environmentId}:${thread.id}`, dismiss);
+      try {
+        const header = useThreadListActions("header");
+        const until = "2099-01-01T09:00:00.000Z";
+        await header[start](thread, until);
+        await header[reverse](thread);
+        await header[start](thread, until);
+        await readThreadUndoNotice()!.undo();
+        expect(state.requests.map((request) => request.action)).toEqual([
+          action,
+          inverse,
+          action,
+          inverse,
+        ]);
+        expect(dismiss).not.toHaveBeenCalled();
+
+        await useThreadListActions()[start](thread, until);
+        expect(dismiss).toHaveBeenCalledOnce();
+      } finally {
+        unregister();
+      }
+    },
+  );
+
   it.each([
     ["settleThread", "settle", "Settled", "unsettle"],
     ["snoozeThread", "snooze", "Snoozed", "unsnooze"],

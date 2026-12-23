@@ -44,7 +44,8 @@ export function useThreadLifecycleMenu(
   const [customSnoozeKey, setCustomSnoozeKey] = useState<string | null>(null);
   // The header stays mounted across threads; a picker left open must not return with its thread.
   if (customSnoozeKey !== null && customSnoozeKey !== threadKey) setCustomSnoozeKey(null);
-  const { settleThread, snoozeThread, unsettleThread, unsnoozeThread } = useThreadListActions();
+  const { settleThread, snoozeThread, unsettleThread, unsnoozeThread } =
+    useThreadListActions("header");
   const canOperate = useEnvironmentScope(
     thread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
