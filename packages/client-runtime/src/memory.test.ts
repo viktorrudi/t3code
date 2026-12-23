@@ -8,7 +8,7 @@ import {
   scopeFor,
   swipeAxis,
   swipeDecision,
-} from "./memory.logic";
+} from "./memory.ts";
 
 const projects: MemoryProject[] = [
   { domain: "personal", slug: "app", title: "App", match: { repositories: [], titles: ["App"] } },

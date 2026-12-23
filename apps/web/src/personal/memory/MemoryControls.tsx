@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
-import { bindingFor, projectScope, ruleBudget } from "./memory.logic";
+import { memoryBindings, projectScope, ruleBudget } from "@t3tools/client-runtime/memory";
 
 export type Choice<T extends string = string> = { value: T; label: string; icon?: ReactNode };
 
@@ -59,43 +59,29 @@ export function Picker<T extends string>({
   );
 }
 
-export function bindingKey(project: EnvironmentProject) {
-  const repository = project.repositoryIdentity?.canonicalKey;
-  return repository
-    ? "repo:" + repository.trim().toLowerCase()
-    : "title:" + project.title.trim().toLowerCase();
-}
-
 export function useMemoryProjects(
   projects: readonly MemoryProject[],
   local: readonly EnvironmentProject[],
 ) {
   const gt = useGT();
-  const bindings = local.map((project) => ({
-    project,
-    memory: bindingFor(projects, project.title, project.repositoryIdentity?.canonicalKey),
-  }));
+  const { bound, unbound } = memoryBindings(projects, local);
   const scopes = [
     { value: "personal/_all", label: gt("All sessions"), icon: <GlobeIcon /> },
     { value: "work/_all", label: gt("All work sessions"), icon: <BriefcaseBusinessIcon /> },
     ...projects.map((memory) => {
-      const match = bindings.find((item) => item.memory === memory);
+      const match = bound.get(memory);
       return {
         value: projectScope(memory),
         label: `${memory.title} · ${memory.domain === "work" ? gt("Work") : gt("Personal")}`,
         icon: match ? (
-          <ProjectFavicon project={match.project} className="size-4 shrink-0" />
+          <ProjectFavicon project={match} className="size-4 shrink-0" />
         ) : (
           <FolderIcon />
         ),
       };
     }),
   ];
-  const unbound = new Map<string, EnvironmentProject>();
-  for (const { memory, project } of bindings) {
-    if (!memory) unbound.set(bindingKey(project), project);
-  }
-  return { scopes, unbound: [...unbound.values()] };
+  return { scopes, unbound };
 }
 
 export function RuleBudget({

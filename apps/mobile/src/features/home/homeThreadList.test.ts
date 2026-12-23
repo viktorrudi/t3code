@@ -5,7 +5,12 @@ import type {
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
+import {
+  buildHomeProjectScopes,
+  findHomeProjectScope,
+  homeThreadFilter,
+  resolveHomeProjectFilterScopes,
+} from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { buildThreadListV2Items } from "../threads/threadListV2";
 
@@ -45,6 +50,45 @@ function makeThread(
 }
 
 describe("home project scopes", () => {
+  it("unions selections within each filter and intersects project copies with selected environments", () => {
+    const hosts = ["one", "two", "three"].map((id) => EnvironmentId.make(id));
+    const projects = hosts.flatMap((environmentId) =>
+      ["a", "b", "c"].map((title) =>
+        makeProject({ environmentId, title, id: ProjectId.make(title) }),
+      ),
+    );
+    const scopes = buildHomeProjectScopes({
+      projects,
+      environmentId: null,
+      projectGroupingMode: "separate",
+    });
+    const selected = scopes.filter(({ title }) => title !== "b");
+    const keys = selected.map(({ key }) => key);
+    const resolved = resolveHomeProjectFilterScopes(scopes, projects, {
+      selectedProjectKeys: [...keys, "removed-key"],
+      projectGroupingMode: "separate",
+    });
+    expect(resolved).toEqual(selected);
+    const firstTwo = hosts.slice(0, 2);
+    const refs = homeThreadFilter(scopes, firstTwo, keys).projectRefs;
+    expect(refs?.map((ref) => [ref.environmentId, ref.projectId].join("/")).sort()).toEqual([
+      "one/a",
+      "one/c",
+      "two/a",
+      "two/c",
+    ]);
+    const excluded = scopes.filter((item) => item.representative.environmentId === hosts[2]);
+    expect(
+      homeThreadFilter(
+        scopes,
+        firstTwo,
+        excluded.map(({ key }) => key),
+      ).projectRefs,
+    ).toEqual([]);
+    expect(homeThreadFilter(scopes, firstTwo, []).projectRefs).toHaveLength(6);
+    expect(homeThreadFilter(scopes, [], []).projectRefs).toBeNull();
+  });
+
   it("filters threads across both scratch hosts while retaining the selected environment boundary", () => {
     const localEnvironmentId = EnvironmentId.make("local");
     const remoteEnvironmentId = EnvironmentId.make("remote");

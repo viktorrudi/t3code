@@ -17,7 +17,6 @@ const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
 
 export function WorkspaceTabToolbarButtons() {
-  const gt = useGT();
   const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
@@ -48,13 +47,6 @@ export function WorkspaceTabToolbarButtons() {
           onPress={() => selectTab(tab)}
         />
       ))}
-      <Toolbar.Button
-        identifier="workspace-tab-settings"
-        accessibilityLabel={gt("Settings")}
-        icon="gearshape"
-        tintColor={selected === "settings" ? selectedTint : undefined}
-        onPress={() => selectTab("settings")}
-      />
     </>
   );
 }

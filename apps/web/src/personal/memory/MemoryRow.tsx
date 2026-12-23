@@ -17,7 +17,12 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { ChoiceLabel, Picker, type Choice } from "./MemoryControls";
 import { MemorySource } from "./MemorySource";
-import { SWIPE_COMMIT_DISTANCE, scopeFor, swipeAxis, swipeDecision } from "./memory.logic";
+import {
+  SWIPE_COMMIT_DISTANCE,
+  scopeFor,
+  swipeAxis,
+  swipeDecision,
+} from "@t3tools/client-runtime/memory";
 
 type SwipeAction = "note" | "dismiss";
 type Gesture = { x: number; y: number; dx: number; dy: number; axis: "x" | "y" | null };

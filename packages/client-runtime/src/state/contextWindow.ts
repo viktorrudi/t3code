@@ -279,6 +279,35 @@ export function shouldOfferResumeCompaction(input: {
   );
 }
 
+/** The active provider conversation's context window, with the usage report it came from. */
+export function activeThreadContextWindow(input: {
+  readonly projection: Pick<
+    ThreadStructure,
+    "thread" | "contextTransfers" | "providerThreads" | "providerTurns"
+  >;
+  readonly visibleTurnItems: ReadonlyArray<{ readonly item: ThreadStructureTurnItem }>;
+  readonly selection: Pick<ModelSelection, "instanceId">;
+}) {
+  const { projection } = input;
+  const activeProviderThreadId = projection.thread.activeProviderThreadId;
+  const providerThread = projection.providerThreads.find(
+    (thread) => thread.id === activeProviderThreadId,
+  );
+  const liveUsage = latestProviderTurnTokenUsage(
+    projection.providerTurns.filter((turn) => turn.providerThreadId === activeProviderThreadId),
+    input.selection.instanceId === projection.thread.modelSelection.instanceId ? projection : null,
+    providerThread,
+  );
+  return {
+    liveUsage,
+    contextWindow: deriveLatestContextWindowSnapshot(
+      input.visibleTurnItems,
+      liveUsage,
+      providerThread,
+    ),
+  };
+}
+
 /**
  * The tokens a plain send into an idle thread compacts first, as web's composer does under
  * "When you return", or null when it sends as is. Web reads the same state for its "Compact and
@@ -339,20 +368,7 @@ export function compactBeforeSendTokens(input: {
   ) {
     return null;
   }
-  const activeProviderThreadId = projection.thread.activeProviderThreadId;
-  const providerThread = projection.providerThreads.find(
-    (thread) => thread.id === activeProviderThreadId,
-  );
-  const liveUsage = latestProviderTurnTokenUsage(
-    projection.providerTurns.filter((turn) => turn.providerThreadId === activeProviderThreadId),
-    input.selection.instanceId === projection.thread.modelSelection.instanceId ? projection : null,
-    providerThread,
-  );
-  const contextWindow = deriveLatestContextWindowSnapshot(
-    input.visibleTurnItems,
-    liveUsage,
-    providerThread,
-  );
+  const { contextWindow, liveUsage } = activeThreadContextWindow(input);
   return contextWindow !== null &&
     shouldOfferResumeCompaction({
       provider: provider.driver,

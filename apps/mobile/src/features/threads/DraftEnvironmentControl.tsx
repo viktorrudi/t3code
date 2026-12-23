@@ -36,13 +36,15 @@ export function DraftEnvironmentControl(props: {
         size={13}
         tintColorClassName="accent-icon-muted"
       />
-      {Constants.expoConfig?.extra?.iosFork !== true ? (
-        <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
+      <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
+        {Constants.expoConfig?.extra?.iosFork === true ? (
+          props.label
+        ) : (
           <T>
             on <Var>{props.label}</Var>
           </T>
-        </Text>
-      ) : null}
+        )}
+      </Text>
       <SymbolView name="chevron.right" size={11} tintColorClassName="accent-icon-muted" />
       {disconnected ? <ConnectionStatusDot state="error" pulse={false} size={6} /> : null}
     </Pressable>

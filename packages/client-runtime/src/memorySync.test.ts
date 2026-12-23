@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { syncProblem, repairPrompt } from "./memorySync.logic";
+import { selectMemoryHost, syncProblem, repairPrompt } from "./memorySync.ts";
 
 const now = Date.parse("2026-12-21T11:00:00Z");
 const healthy = {
@@ -17,6 +17,22 @@ const healthy = {
   },
 };
 describe("shared memory sync", () => {
+  it("retains a writable inbox across reconnects and fails over when its host is blocked", () => {
+    const current = { writable: true, failed: false, status: healthy };
+    const reconnected = { ...current };
+    const viewer = { ...current, writable: false };
+    const failed = { ...current, failed: true };
+    const blocked = {
+      ...current,
+      status: { ...healthy, sync: { ...healthy.sync, blocked: "repair" } },
+    };
+    expect(selectMemoryHost([reconnected, current], current)).toBe(current);
+    expect(selectMemoryHost([viewer, current], viewer)).toBe(current);
+    expect(selectMemoryHost([failed, blocked, viewer], blocked)).toBe(viewer);
+    expect(selectMemoryHost([failed, blocked])).toBe(blocked);
+    expect(selectMemoryHost([failed])).toBeUndefined();
+  });
+
   it("ignores normal propagation, local history differences and short retries", () => {
     const sync = { ...healthy.sync, revision: "other" };
     expect(syncProblem({ ...healthy, sync }, now, healthy)).toBeNull();

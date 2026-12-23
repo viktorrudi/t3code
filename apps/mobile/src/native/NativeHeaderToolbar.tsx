@@ -61,7 +61,8 @@ function iconFromProp(icon: unknown): NativeStackHeaderIcon | undefined {
   return undefined;
 }
 
-type RegisterHandler = (handler: unknown) => () => void;
+type ToolbarHandler = { readonly action: () => void; readonly label: string | undefined };
+type RegisterHandler = (handler: unknown, label?: string) => () => void;
 
 type ToolbarElementProps = Record<string, unknown> & { readonly children?: ReactNode };
 
@@ -86,7 +87,7 @@ function convertMenuAction(
       description: typeof element.props.subtitle === "string" ? element.props.subtitle : undefined,
       disabled: Boolean(element.props.disabled),
       icon: iconFromProp(element.props.icon),
-      onPress: register(element.props.onPress),
+      onPress: register(element.props.onPress, label),
       state: element.props.isOn === true ? "on" : undefined,
       destructive: Boolean(element.props.destructive),
       discoverabilityLabel:
@@ -232,13 +233,20 @@ function NativeHeaderToolbarRoot(props: {
   const route = useRoute();
   const tabActivity = use(NativeWorkspaceTabActivityContext);
   const isTabActive = tabActivity?.isActive;
-  const committedHandlers = useRef<(() => void)[]>([]);
+  const committedHandlers = useRef<ToolbarHandler[]>([]);
   const { items, handlers } = useMemo(() => {
-    const handlers: (() => void)[] = [];
-    const register: RegisterHandler = (handler) => {
+    const handlers: ToolbarHandler[] = [];
+    const register: RegisterHandler = (handler, label) => {
       const index = handlers.length;
-      handlers.push(typeof handler === "function" ? (handler as () => void) : () => undefined);
-      return () => committedHandlers.current[index]?.();
+      handlers.push({
+        action: typeof handler === "function" ? (handler as () => void) : () => undefined,
+        label,
+      });
+      // UIKit can retain an open menu while snooze options change under it.
+      return () => {
+        const current = committedHandlers.current[index];
+        if (current && current.label === label) current.action();
+      };
     };
     return { items: collectToolbarItems(props.children, register), handlers };
   }, [props.children, committedHandlers]);

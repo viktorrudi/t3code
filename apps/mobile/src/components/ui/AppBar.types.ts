@@ -44,6 +44,8 @@ export interface AppBarMenu {
   readonly title: string;
   readonly icon: AppSymbolName;
   readonly status?: string;
+  /** iOS: keeps `title` for accessibility only, so the first item sits at the top. */
+  readonly hideTitle?: boolean;
   readonly separateBackground?: boolean;
   readonly items: ReadonlyArray<AppBarMenuItem>;
 }

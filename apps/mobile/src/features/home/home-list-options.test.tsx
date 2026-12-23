@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -20,7 +20,8 @@ import {
 } from "./home-list-options";
 
 const ENVIRONMENT = "env-1" as EnvironmentId;
-const AVAILABLE = new Set([ENVIRONMENT]);
+const SECOND = "env-2" as EnvironmentId;
+const AVAILABLE = new Set([ENVIRONMENT, SECOND]);
 
 it("saves the scope from every update made in one event", async () => {
   harness.saved = [];
@@ -28,7 +29,20 @@ it("saves the scope from every update made in one event", async () => {
   let filter: ReturnType<typeof useSensoneoFilter> | undefined;
   function Probe() {
     const category = useSensoneoFilter();
-    const result = useHomeListOptions(AVAILABLE);
+    const result = useHomeListOptions(AVAILABLE, [
+      {
+        environmentId: ENVIRONMENT,
+        id: ProjectId.make("scratch"),
+        title: "No project",
+        workspaceRoot: "/w/scratch",
+        isScratch: true,
+        repositoryIdentity: null,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-06-01T00:00:00.000Z",
+        updatedAt: "2026-06-01T00:00:00.000Z",
+      },
+    ]);
     useLayoutEffect(() => {
       controls = result;
       filter = category;
@@ -39,25 +53,44 @@ it("saves the scope from every update made in one event", async () => {
   const root = createRoot(document.createElement("div"));
   await act(async () =>
     root.render(
-      <HomeListOptionsProvider projectGroupingMode="repository">
+      <HomeListOptionsProvider
+        projectGroupingMode="repository"
+        savedFilters={{
+          environmentIds: [ENVIRONMENT],
+          projectKeys: ["project-1", "env-1:/w/scratch"],
+        }}
+      >
         <Probe />
       </HomeListOptionsProvider>,
     ),
   );
   act(() => {
+    controls!.setSelectedProjectKey(controls!.selectedProjectKeys[0]!);
     filter!.cycle();
-    controls!.setSelectedEnvironmentId(ENVIRONMENT);
-    controls!.setSelectedProjectKey("env-1:project-1");
+    controls!.setSelectedEnvironmentId(SECOND);
+    controls!.setSelectedProjectKey("project-2");
   });
 
   expect(harness.saved.at(-1)).toEqual({
     threadListFilters: {
       sensoneoFilter: "only",
-      environmentId: ENVIRONMENT,
-      projectKey: "env-1:project-1",
+      environmentIds: [ENVIRONMENT, SECOND],
+      projectKeys: ["project-1", "project-2"],
     },
   });
-  expect(controls!.options.selectedEnvironmentId).toBe(ENVIRONMENT);
-  expect(controls!.options.selectedProjectKey).toBe("env-1:project-1");
+  act(() => {
+    controls!.setSelectedEnvironmentId(ENVIRONMENT);
+    controls!.setSelectedProjectKey("project-2");
+    controls!.setSelectedProjectKey("project-3");
+  });
+  expect(controls!.options.selectedEnvironmentIds).toEqual([SECOND]);
+  expect(controls!.options.selectedProjectKeys).toEqual(["project-1", "project-3"]);
+  act(() => {
+    controls!.setSelectedEnvironmentId(null);
+    controls!.setSelectedProjectKey(null);
+  });
+  expect(harness.saved.at(-1)).toEqual({
+    threadListFilters: { sensoneoFilter: "only", environmentIds: [], projectKeys: [] },
+  });
   act(() => root.unmount());
 });

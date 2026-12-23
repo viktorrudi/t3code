@@ -5,11 +5,9 @@ import { threadNeedsQueuedSettlement } from "@t3tools/client-runtime/state/threa
 import { mergeThreadJiraTickets } from "@t3tools/client-runtime/thread-jira-tickets";
 import { PersonalThreadTicketChips } from "./PersonalThreadTicketChips";
 import { ThreadTicketChips } from "./ThreadTicketChips";
-import * as Schema from "effect/Schema";
 import {
   eventSnoozeAllowed,
   eventSnoozeLabel,
-  ThreadSnoozeCondition,
   type EventSnoozeRules,
   type ThreadTicket,
 } from "@t3tools/contracts";
@@ -30,6 +28,9 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { composerDraftUnsentAtom } from "../../state/use-composer-drafts";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { useAtomValue } from "@effect/atom-react";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
 import type { ThreadGroup } from "../../persistence/mobile-preferences";
@@ -107,6 +108,8 @@ import {
   threadListV2RowAccessibilityLabel,
   type ThreadListV2Status,
 } from "./threadListV2";
+import { DraftIndicatorIcon, DraftRowTint } from "./draft-indicator-icon";
+import { promptJiraSnooze } from "./prompt-jira-snooze";
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldRecedeThreadRow } from "./thread-row-emphasis";
 import { ThreadSearchMatchExcerpt } from "./thread-search-match";
@@ -121,7 +124,6 @@ interface StatusLabel {
   readonly className: string;
   readonly iconTintClassName: string;
 }
-const isSnoozeCondition = Schema.is(ThreadSnoozeCondition);
 
 const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> = {
   approval: {
@@ -251,7 +253,7 @@ const LEGACY_MENU_ACTIONS: MenuAction[] = [
   },
 ];
 
-function ThreadListV2Section(props: {
+export function ThreadListV2Section(props: {
   readonly label: string;
   readonly accessory?: React.ReactNode;
   readonly pane?: "screen" | "sidebar";
@@ -321,6 +323,7 @@ function ThreadListV2Section(props: {
       }}
       className={className}
       disabled={props.disclosure.disabled}
+      hitSlop={{ top: 13, bottom: 13 }}
       onPress={props.disclosure.onToggle}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
@@ -817,6 +820,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               onPress={() => onSelectPendingTask(pendingTask)}
               style={rowAppearance.cardStyle}
             >
+              {isDraft && !selected ? <DraftRowTint /> : null}
               {sidebarPane ? (
                 rowContent
               ) : (
@@ -986,6 +990,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   };
   const recede = shouldRecedeThreadRow({ status, selected });
   const isRegeneratingTitle = thread.titleRegeneration != null;
+  // The open thread already shows its composer.
+  const hasUnsentDraft =
+    useAtomValue(composerDraftUnsentAtom(scopedThreadKey(thread.environmentId, thread.id))) &&
+    !selected;
   // List items keep marked text so they stay the same objects across a language switch.
   const timeLabel =
     snoozedRow && thread.snoozeCondition != null
@@ -1009,6 +1017,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       snoozeWakeLabel: snoozedRow ? snoozeWakeLabelText : undefined,
       providerNameLabel,
       hasQueuedMessages: props.hasQueuedMessages === true,
+      hasUnsentDraft,
       regeneratingTitle: isRegeneratingTitle,
     },
     m,
@@ -1425,25 +1434,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         return;
       }
       if (nativeEvent.event === "snooze:jira" && jiraSnoozeAllowed) {
-        if (!props.eventSnooze?.jiraConfigured) {
-          Dialog.alert(
-            gt("Jira connection needed"),
-            gt("Set up the Jira connection in Settings → Threads."),
-          );
-          return;
-        }
-        Dialog.prompt({
-          title: gt("Until a Jira comment"),
-          message: gt("Enter a ticket key, such as RET-1234."),
-          initialValue: props.jiraTickets?.[0]?.key ?? "",
-          confirmText: gt("Snooze"),
-          onConfirm: (value) => {
-            const condition = { kind: "jira" as const, issueKey: value.trim().toUpperCase() };
-            if (isSnoozeCondition(condition))
-              onSnoozeThread(thread, { snoozeCondition: condition });
-            else Dialog.alert(gt("Invalid ticket"), gt("Enter a ticket key, such as RET-1234."));
+        promptJiraSnooze(
+          {
+            configured: props.eventSnooze?.jiraConfigured === true,
+            initialKey: props.jiraTickets?.[0]?.key ?? "",
+            onSnooze: (choice) => onSnoozeThread(thread, choice),
           },
-        });
+          m,
+        );
         return;
       }
       if (nativeEvent.event === "snooze:custom") {
@@ -1642,6 +1640,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               />
             </View>
           ) : null}
+          {hasUnsentDraft ? <DraftIndicatorIcon /> : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           {snoozedRow && thread.snoozeCondition != null ? (
             <SymbolView
@@ -1936,6 +1935,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         }}
         style={rowAppearance.cardStyle}
       >
+        {hasUnsentDraft ? <DraftRowTint /> : null}
         {sidebarPane ? (
           fadedCardContent
         ) : (
@@ -1963,6 +1963,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         }}
         style={rowAppearance.style}
       >
+        {hasUnsentDraft ? <DraftRowTint /> : null}
         <View
           className={cn(
             THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
@@ -2018,6 +2019,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               />
             ) : null}
           </View>
+          {hasUnsentDraft ? <DraftIndicatorIcon /> : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           {snoozedRow && thread.snoozeCondition != null ? (
             <SymbolView

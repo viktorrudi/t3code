@@ -318,6 +318,8 @@ export interface ThreadDetailScreenProps {
   ) => Promise<MessageId | null>;
   /** Queues a standalone text command, such as `/goal clear`, without touching the draft. */
   readonly onSendCommand: (text: string) => Promise<MessageId | null>;
+  /** The thread's own provider can compact, and no `/compact` is already on its way. */
+  readonly canCompact?: boolean;
   readonly onReconnectEnvironment: () => void;
   readonly canSwitchThreadProvider: boolean;
   readonly onRespondToApproval: ApprovalResponder;
@@ -744,6 +746,22 @@ function ThreadDetailBody(
       );
     }
     setGoalCommandPending(false);
+  };
+  const compactingRef = useRef(false);
+  const compactNow = async () => {
+    if (compactingRef.current) return;
+    compactingRef.current = true;
+    void Haptics.selectionAsync();
+    // No `finally`: React Compiler cannot lower it.
+    try {
+      await props.onSendCommand("/compact");
+    } catch (error) {
+      Dialog.alert(
+        gt("Could not compact this thread"),
+        error instanceof Error ? error.message : gt("Try again."),
+      );
+    }
+    compactingRef.current = false;
   };
   const pendingBackgroundWork = presentPendingBackgroundWork(
     props.selectedThread.pendingBackgroundTasks,
@@ -1939,6 +1957,12 @@ function ThreadDetailBody(
                         hasCompactableConversation={
                           hasCompactableConversation && !props.isCompacting
                         }
+                        {...(props.canCompact &&
+                        props.canOperateThread &&
+                        hasCompactableConversation &&
+                        !props.isCompacting
+                          ? { onCompact: () => void compactNow() }
+                          : {})}
                         {...(freshSessionAvailable
                           ? {
                               onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),

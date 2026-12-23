@@ -305,8 +305,9 @@ Choose a folder in the file browser, file picker, content search, or changes pan
 
 ## Shared memory
 
-Use **Memory** on web or desktop to review decisions for future turns. Check the suggested
-project before accepting an inbox item. Choose **Always apply** for an instruction the agent
+Open **Memory** on web, desktop or mobile to review decisions for future turns. On iPhone,
+tap the Memory tab at the bottom of the screen. Settings is beside Search at the top of
+the thread list. Check the suggested project before accepting an inbox item. Choose **Always apply** for an instruction the agent
 needs every time, or **Save note** for a detail the agent can look up. Suggestions stay out
 of sessions until you approve them. You can edit, move, retire or restore a decision later.
 

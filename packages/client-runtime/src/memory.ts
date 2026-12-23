@@ -1,3 +1,4 @@
+import type { EnvironmentProject } from "./state/models.ts";
 import {
   memoryRuleBytesFor,
   memoryScopesFor,
@@ -20,6 +21,32 @@ export function bindingFor(projects: readonly MemoryProject[], title: string, re
       project.match.titles.some((name) => normalized(name) === normalized(title)),
     )
   );
+}
+
+export function bindingKey(project: EnvironmentProject) {
+  const repository = project.repositoryIdentity?.canonicalKey;
+  return repository
+    ? "repo:" + repository.trim().toLowerCase()
+    : "title:" + project.title.trim().toLowerCase();
+}
+
+export function memoryBindings(
+  projects: readonly MemoryProject[],
+  local: readonly EnvironmentProject[],
+) {
+  const unbound = new Map<string, EnvironmentProject>();
+  const bound = new Map<MemoryProject, EnvironmentProject>();
+  for (const project of local) {
+    if (project.archivedAt || project.isScratch) continue;
+    const repository = project.repositoryIdentity?.canonicalKey;
+    const memory = bindingFor(projects, project.title, repository);
+    if (memory) {
+      if (!bound.has(memory)) bound.set(memory, project);
+    } else {
+      unbound.set(bindingKey(project), project);
+    }
+  }
+  return { bound, unbound: [...unbound.values()] };
 }
 
 export function scopeFor(entry: MemoryEntry) {

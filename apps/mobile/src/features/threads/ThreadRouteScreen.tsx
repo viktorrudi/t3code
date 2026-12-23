@@ -1042,6 +1042,8 @@ function ThreadRouteContent(
             props.inspectorPresentation ? null : (
               <ThreadHeader
                 thread={selectedThread}
+                lifecycleAvailable={creationState === null}
+                contextWindow={composer.contextWindow}
                 title={selectedThread.title}
                 subtitle={headerSubtitle}
                 environmentMark={
@@ -1145,6 +1147,7 @@ function ThreadRouteContent(
           onSendMessage={composer.onSendMessage}
           offersSideChat={composer.sideChatUnavailableReason === null}
           onSendCommand={composer.onSendCommand}
+          canCompact={composer.canCompact}
           onReconnectEnvironment={handleReconnectEnvironment}
           canSwitchThreadProvider={composer.canSwitchThreadProvider}
           onRespondToApproval={requests.onRespondToApproval}

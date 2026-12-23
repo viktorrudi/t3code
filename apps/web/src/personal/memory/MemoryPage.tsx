@@ -33,7 +33,7 @@ import { Picker, RuleBudget, useMemoryProjects } from "./MemoryControls";
 import { BindProject, MemoryEditor } from "./MemoryDialogs";
 import { MemoryRow } from "./MemoryRow";
 import { MemoryWarning, SyncHealth, PeerHealth } from "./MemorySync";
-import { filterByScope } from "./memory.logic";
+import { filterByScope } from "@t3tools/client-runtime/memory";
 
 const isMemoryError = Schema.is(MemoryError);
 
@@ -168,10 +168,7 @@ function MemoryList({
   const [saved, setSaved] = useState<{ base: MemorySnapshot; result: MemorySnapshot } | null>(null);
   // The edit response can arrive before the next stream snapshot.
   const snapshot = saved?.base === live ? saved.result : live;
-  const { scopes, unbound } = useMemoryProjects(
-    snapshot.projects,
-    projects.filter((item) => !item.archivedAt && !item.isScratch),
-  );
+  const { scopes, unbound } = useMemoryProjects(snapshot.projects, projects);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

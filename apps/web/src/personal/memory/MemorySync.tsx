@@ -9,7 +9,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { memorySnapshot } from "~/state/memory";
 import { useEnvironmentQuery } from "~/state/query";
-import { repairPrompt, syncProblem, type SyncProblem } from "./memorySync.logic";
+import { repairPrompt, syncProblem, type SyncProblem } from "@t3tools/client-runtime/memory-sync";
 
 type WarningProps = {
   label: string;

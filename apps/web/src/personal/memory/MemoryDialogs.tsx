@@ -23,8 +23,8 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
-import { bindingKey, Picker, RuleBudget, type Choice } from "./MemoryControls";
-import { projectScope, scopeFor } from "./memory.logic";
+import { Picker, RuleBudget, type Choice } from "./MemoryControls";
+import { bindingKey, projectScope, scopeFor } from "@t3tools/client-runtime/memory";
 
 const isProjectSlug = Schema.is(MemoryProjectSlug);
 

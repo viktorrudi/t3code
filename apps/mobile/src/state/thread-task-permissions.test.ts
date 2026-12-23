@@ -267,7 +267,7 @@ beforeEach(() => {
   state.thread.latestRun = null;
   state.projection = null;
   state.serverConfig = {
-    providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
+    providers: [{ instanceId: "codex", driver: "codex", enabled: true, slashCommands: [] }],
     environment: { capabilities: {} },
   } as unknown as ServerConfig;
   state.pendingRequests = {
@@ -534,12 +534,27 @@ describe("mobile task permissions", () => {
     vi.clearAllMocks();
     state.serverConfig = {
       ...state.serverConfig,
-      providers: [{ instanceId: "codex", driver: "codex", enabled: false }],
+      providers: [{ instanceId: "codex", driver: "codex", enabled: false, slashCommands: [] }],
     } as unknown as ServerConfig;
     state.draft = { ...state.draft, attachments: [] };
     expect(await useThreadComposerState({ startSideChat }).onSendMessage()).toBeNull();
     expect(startSideChat).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenCalledOnce();
+  });
+
+  it("offers Compact only when the thread's own provider supports it", () => {
+    const provider = (instanceId: string, commands: string[]) => ({
+      instanceId,
+      driver: "codex",
+      enabled: true,
+      slashCommands: commands.map((name) => ({ name })),
+    });
+    const canCompact = (...providers: ReturnType<typeof provider>[]) => {
+      state.serverConfig = { ...state.serverConfig, providers } as unknown as ServerConfig;
+      return useThreadComposerState({ startSideChat: vi.fn() }).canCompact;
+    };
+    expect(canCompact(provider("codex", ["compact"]))).toBe(true);
+    expect(canCompact(provider("codex", []), provider("other", ["compact"]))).toBe(false);
   });
 
   it("rechecks a retained send callback before clearing or queueing the draft", async () => {

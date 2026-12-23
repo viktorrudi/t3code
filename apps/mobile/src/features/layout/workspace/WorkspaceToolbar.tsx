@@ -22,6 +22,9 @@ import { shouldRestoreNativeSearch } from "./workspace-tabs-state";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { useOpenSettingsAction } from "./useOpenSettingsAction";
+import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { isNavigationPageTab } from "./navigation-tab-order";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
@@ -53,10 +56,12 @@ export function WorkspaceToolbar(props: {
   const { panes } = useWorkspacePaneState();
   const searchRef = useRef<SearchBarCommands>(null);
   const settingsMenu = useSettingsEnvironmentMenu();
+  const openSettingsAction = useOpenSettingsAction();
+  const selectTab = useSelectWorkspaceTab();
   // The Settings list takes the selected tab's place, so search follows it.
   const selectedTab = workspace.settingsOpen ? "settings" : workspace.state.selectedTab;
   const tab = workspace.state.tabs[selectedTab];
-  const searchLabel = m(SEARCH_LABELS[selectedTab === "usage" ? "threads" : selectedTab]);
+  const searchLabel = m(SEARCH_LABELS[isNavigationPageTab(selectedTab) ? "threads" : selectedTab]);
   const { isTabActive: isListTabActive } = workspace;
   // A retained tab slot stays mounted while another is shown.
   const isTabActive = (tab: typeof selectedTab) =>
@@ -191,10 +196,23 @@ export function WorkspaceToolbar(props: {
       />
       {/* UIKit lays trailing items out from the edge inward. */}
       {workspace.settingsOpen ? (
-        <Toolbar placement="right">
-          {searchButton}
-          {createNativeHeaderMenu(settingsMenu)}
-        </Toolbar>
+        <>
+          {openSettingsAction ? (
+            <Toolbar placement="left">
+              <Toolbar.Button
+                identifier="workspace-settings-back"
+                accessibilityLabel={gt("Back")}
+                icon="chevron.left"
+                onPress={() => selectTab(workspace.state.selectedTab)}
+                separateBackground
+              />
+            </Toolbar>
+          ) : null}
+          <Toolbar placement="right">
+            {searchButton}
+            {createNativeHeaderMenu(settingsMenu)}
+          </Toolbar>
+        </>
       ) : (
         <Toolbar placement="right">
           {searchButton}
@@ -218,6 +236,15 @@ export function WorkspaceToolbar(props: {
               onPress={focusSearch}
             />
           )}
+          {openSettingsAction ? (
+            <Toolbar.Button
+              identifier="workspace-open-settings"
+              accessibilityLabel={openSettingsAction.accessibilityLabel}
+              icon="gearshape"
+              onPress={openSettingsAction.onPress}
+              separateBackground
+            />
+          ) : null}
         </Toolbar>
       )}
       <Toolbar placement="bottom">

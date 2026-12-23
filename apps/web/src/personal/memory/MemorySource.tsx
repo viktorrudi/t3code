@@ -7,7 +7,7 @@ import { Tooltip, TooltipTrigger, TooltipPopup } from "~/components/ui/tooltip";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { memoryDate } from "./memory.logic";
+import { memoryDate } from "@t3tools/client-runtime/memory";
 
 export function MemorySource({ entry }: { entry: MemoryEntry }) {
   const gt = useGT();

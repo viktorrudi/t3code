@@ -5,7 +5,10 @@ import * as Dialog from "../components/ui/Dialog";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
-import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
+import {
+  activeThreadContextWindow,
+  compactBeforeSendTokens,
+} from "@t3tools/client-runtime/state/context-window";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { threadSteersDuringCompaction } from "@t3tools/client-runtime/state/thread-workflows";
@@ -1072,6 +1075,21 @@ export function useThreadComposerState(input: {
             keepFullHistory,
             toggleKeepFullHistory: () => setKeepFullHistory(selectedThreadKey, !keepFullHistory),
           },
+    // A model picked in the draft doesn't move the conversation `/compact` runs in.
+    canCompact:
+      serverConfig?.providers
+        .find((entry) => entry.instanceId === selectedThreadShell?.modelSelection.instanceId)
+        ?.slashCommands.some((command) => command.name === "compact") === true &&
+      !selectedThreadQueuedMessages.some(
+        (message) => message.text.trim().toLowerCase() === "/compact",
+      ),
+    contextWindow: selectedThreadProjection
+      ? activeThreadContextWindow({
+          projection: selectedThreadProjection.projection,
+          visibleTurnItems: selectedThreadVisibleTurnItems,
+          selection: selectedThreadProjection.projection.thread.modelSelection,
+        }).contextWindow
+      : null,
     composerDraftKey,
     followUpBehavior,
     canSteerActiveTurn,

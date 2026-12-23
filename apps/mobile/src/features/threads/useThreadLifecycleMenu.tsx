@@ -1,0 +1,159 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  canSnooze,
+  effectiveSnoozed,
+  threadNeedsQueuedSettlement,
+} from "@t3tools/client-runtime/state/thread-settled";
+import { AuthOrchestrationOperateScope, eventSnoozeAllowed } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
+import { useState, type ReactNode } from "react";
+
+import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import * as Dialog from "../../components/ui/Dialog";
+import { useNowMinuteMs } from "../../lib/clock";
+import { useEnvironmentServerConfig, useProject } from "../../state/entities";
+import { jiraThreadAnnotationsAtom } from "../../state/jira";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { useEnvironmentScope } from "../../state/session";
+import { useThreadListActions } from "../home/useThreadListActions";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { promptJiraSnooze } from "./prompt-jira-snooze";
+import { threadContextMenuItem, threadLifecycleMenuItems } from "./threadHeaderMenu";
+import {
+  resolveThreadListV2SnoozeMenuSelection,
+  resolveThreadListV2SnoozePresets,
+} from "./threadListV2";
+
+/** The open thread's own actions for the header menu: settle, snooze, and the context it has used. */
+export function useThreadLifecycleMenu(
+  thread: EnvironmentThreadShell | null,
+  contextWindow: ContextWindowSnapshot | null,
+): { readonly items: ReadonlyArray<AppBarMenuItem>; readonly sheet: ReactNode } {
+  const gt = useGT();
+  const m = useMessages();
+  const nowMs = useNowMinuteMs();
+  const now = new Date(nowMs).toISOString();
+  const [customSnoozeKey, setCustomSnoozeKey] = useState<string | null>(null);
+  const { settleThread, snoozeThread, unsettleThread, unsnoozeThread } = useThreadListActions();
+  const canOperate = useEnvironmentScope(
+    thread?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  const config = useEnvironmentServerConfig(thread?.environmentId ?? null);
+  const project = useProject(thread);
+  const environments = useAtomValue(threadListEnvironmentsAtom);
+  const jiraAnnotations = useAtomValue(jiraThreadAnnotationsAtom);
+  const contextItem = threadContextMenuItem(contextWindow, m);
+  const context = contextItem ? [contextItem] : [];
+  if (!thread || !canOperate || config === null || thread.archivedAt !== null)
+    return { items: context, sheet: null };
+
+  const { environmentId } = thread;
+  const presets = environments.snoozePresetsByEnvironmentId.get(environmentId);
+  const eventSnooze = environments.eventSnoozeByEnvironmentId.get(environmentId);
+  const eventAllowed = (kind: "pull-request" | "jira") =>
+    project !== null &&
+    eventSnooze !== undefined &&
+    eventSnoozeAllowed(eventSnooze.rules, project, kind);
+  const displayedPresets = resolveThreadListV2SnoozePresets(
+    { secondary: "snooze", now, presets },
+    m,
+  );
+  const snoozeChoices = (): AppBarMenuItem[] => [
+    ...displayedPresets.map((preset) => ({
+      id: `snooze:${preset.id}`,
+      title: preset.label,
+      subtitle: preset.whenLabel,
+      onPress: () => {
+        // The menu can stay open past a preset's time.
+        const selection = resolveThreadListV2SnoozeMenuSelection({
+          event: `snooze:${preset.id}`,
+          displayedPresets,
+          now: new Date(),
+          presets,
+        });
+        if (selection._tag === "selected") void snoozeThread(thread, selection.preset.snoozedUntil);
+        else
+          Dialog.alert(
+            gt("Could not snooze thread"),
+            gt("That snooze time has passed. Choose another time."),
+          );
+      },
+    })),
+    {
+      id: "snooze:custom",
+      title: gt("Custom…", { $context: "custom snooze time" }),
+      onPress: () => setCustomSnoozeKey(thread.id),
+    },
+    ...(eventAllowed("pull-request")
+      ? thread.pullRequests
+          .filter((link) => link.source !== "stack-dismissed")
+          .map((link, index) => ({
+            id: `snooze:pr:${index}`,
+            title: gt("PR #{number}: approval or comment", { number: link.number }),
+            icon: PullRequestGlyph.pullRequest,
+            onPress: () =>
+              void snoozeThread(thread, {
+                snoozeCondition: {
+                  kind: "pull-request",
+                  pullRequest: {
+                    host: link.host,
+                    repository: link.repository,
+                    number: link.number,
+                  },
+                },
+              }),
+          }))
+      : []),
+    ...(eventAllowed("jira")
+      ? [
+          {
+            id: "snooze:jira",
+            title: gt("Until a Jira comment…"),
+            icon: "text.bubble",
+            onPress: () =>
+              promptJiraSnooze(
+                {
+                  configured: eventSnooze?.jiraConfigured === true,
+                  initialKey:
+                    jiraAnnotations.get(environmentId)?.threads[thread.id]?.[0]?.key ?? "",
+                  onSnooze: (choice) => void snoozeThread(thread, choice),
+                },
+                m,
+              ),
+          },
+        ]
+      : []),
+  ];
+  const items = threadLifecycleMenuItems(
+    {
+      settled: thread.settledOverride === "settled",
+      snoozed: effectiveSnoozed(thread, { now }),
+      settleLabel:
+        thread.queuedSettlement != null
+          ? gt("Cancel queued settle")
+          : config.environment.capabilities.threadQueuedSettlement === true &&
+              threadNeedsQueuedSettlement(thread)
+            ? gt("Queue settle")
+            : gt("Settle", { $context: "verb, thread action" }),
+      snoozeChoices: canSnooze(thread, { now }) ? snoozeChoices() : null,
+      onSettle: () => void settleThread(thread),
+      onUnsettle: () => void unsettleThread(thread),
+      onWake: () => void unsnoozeThread(thread),
+    },
+    m,
+  );
+  return {
+    items: [...items, ...context],
+    sheet:
+      customSnoozeKey === thread.id ? (
+        <CustomSnoozeSheet
+          onClose={() => setCustomSnoozeKey(null)}
+          onSnooze={(snoozedUntil) => void snoozeThread(thread, snoozedUntil)}
+        />
+      ) : null,
+  };
+}

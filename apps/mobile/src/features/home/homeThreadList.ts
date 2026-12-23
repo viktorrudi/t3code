@@ -81,22 +81,65 @@ export function buildHomeProjectScopes(
   });
 }
 
-/** The scope the thread list's project filter shows; an archived or unknown key shows all projects. */
 export function resolveHomeProjectFilterScope(
+  scopes: readonly HomeProjectScope[],
+  projects: readonly EnvironmentProject[],
+  projectGroupingMode: SidebarProjectGroupingMode,
+  value: string,
+) {
+  const key = resolveScratchProjectScopeKey(value, projects, {
+    sidebarProjectGroupingMode: projectGroupingMode,
+    sidebarProjectGroupingOverrides: {},
+  });
+  return findHomeProjectScope(scopes, key);
+}
+
+export function resolveHomeProjectFilterScopes(
   scopes: ReadonlyArray<HomeProjectScope>,
   projects: ReadonlyArray<EnvironmentProject>,
   options: {
-    readonly selectedProjectKey: string | null;
+    readonly selectedProjectKeys: readonly string[];
     readonly projectGroupingMode: SidebarProjectGroupingMode;
   },
-): HomeProjectScope | null {
-  // A legacy per-environment scratch key resolves here; the stored value is only
-  // rewritten when the user picks a filter.
-  const key = resolveScratchProjectScopeKey(options.selectedProjectKey, projects, {
-    sidebarProjectGroupingMode: options.projectGroupingMode,
-    sidebarProjectGroupingOverrides: {},
-  });
-  return pickableProjectGroups(scopes).find((scope) => scope.key === key) ?? null;
+) {
+  const available = pickableProjectGroups(scopes);
+  const selected = new Set<HomeProjectScope>();
+  for (const value of options.selectedProjectKeys) {
+    const scope = resolveHomeProjectFilterScope(
+      available,
+      projects,
+      options.projectGroupingMode,
+      value,
+    );
+    if (scope) selected.add(scope);
+  }
+  return [...selected];
+}
+
+// Keep both pickers independent. An empty intersection must match no threads, even when
+// the same project ID exists on several hosts.
+export function homeThreadFilter(
+  scopes: readonly HomeProjectScope[],
+  selectedEnvironmentIds: readonly EnvironmentId[],
+  selectedProjectKeys: readonly string[],
+) {
+  const hosts = new Set(selectedEnvironmentIds);
+  const keys = new Set(selectedProjectKeys);
+  const selected = scopes.filter((scope) => keys.has(scope.key));
+  const projectRefs =
+    selected.length || hosts.size > 1
+      ? (selected.length ? selected : scopes).flatMap((scope) =>
+          scope.projectRefs.filter((ref) => hosts.size === 0 || hosts.has(ref.environmentId)),
+        )
+      : null;
+  return {
+    environmentId: hosts.size === 1 ? (selectedEnvironmentIds[0] ?? null) : null,
+    projectRefs,
+    searchOptions: selected.length
+      ? { projectIds: projectRefs?.map((ref) => ref.projectId) ?? [] }
+      : {},
+    projectLabel: selected.map((scope) => scope.title).join(", "),
+  };
 }
 
 export function findHomeProjectScope(

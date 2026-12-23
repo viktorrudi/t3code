@@ -38,7 +38,9 @@ import { sessionHasScope, environmentSession } from "../../state/session";
 import { jiraThreadAnnotationsAtom } from "../../state/jira";
 import { environmentStatusText } from "../connection/environmentStatusText";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { ThreadListV2Section } from "../threads/thread-list-v2-items";
 import { SidebarUsageSummary } from "./SidebarUsageSummary";
+import { useHomeDisclosure } from "./useHomeDisclosure";
 import { EnvironmentResourceHistory } from "./EnvironmentResourceHistory";
 
 const overviewResource = Atom.family((key: string) =>
@@ -67,16 +69,13 @@ function EnvironmentRow({
   id,
   entry,
   visible,
-  expanded,
-  onToggle,
 }: {
   readonly id: EnvironmentId;
   readonly entry: EnvironmentPresentationWithProviders;
   readonly visible: boolean;
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
 }) {
   const gt = useGT();
+  const [expanded, toggle] = useHomeDisclosure(`environment:${id}`);
   const m = useMessages();
   const navigation = useNavigation();
   const connected = entry.connection.phase === "connected";
@@ -165,7 +164,7 @@ function EnvironmentRow({
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         accessibilityLabel={accessibilityLabel}
-        onPress={onToggle}
+        onPress={toggle}
         className="min-h-11 flex-row flex-wrap items-center gap-x-3 gap-y-1 py-2"
       >
         <View className="min-w-0 flex-1 flex-row items-center gap-2">
@@ -276,12 +275,18 @@ function EnvironmentRow({
   );
 }
 
-export function EnvironmentOverview({ visible = true }: { readonly visible?: boolean }) {
+export function EnvironmentOverview({
+  visible = true,
+  pane,
+}: {
+  readonly visible?: boolean;
+  readonly pane?: "screen" | "sidebar";
+}) {
   const gt = useGT();
   const focused = useIsFocused();
   const foreground = useAppActive();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const [expanded, setExpanded] = useState<EnvironmentId | null>(null);
+  const [expanded, toggle] = useHomeDisclosure("environments");
   const ordered = orderSidebarEnvironments(
     [...presentations].map(([id, entry]) => ({
       environmentId: id,
@@ -292,23 +297,30 @@ export function EnvironmentOverview({ visible = true }: { readonly visible?: boo
   );
   if (!presentations.size) return null;
   return (
-    <View className="px-5 py-3">
-      <SidebarUsageSummary />
-      <View className="mt-3 border-t border-border pt-2">
-        <Text className="py-2 text-xs font-t3-medium text-foreground-muted">
-          {gt("Environments")}
-        </Text>
-        {ordered.map(({ environmentId: id, entry }) => (
-          <EnvironmentRow
-            key={id}
-            id={id}
-            entry={entry}
-            visible={visible && focused && foreground}
-            expanded={expanded === id}
-            onToggle={() => setExpanded((value) => (value === id ? null : id))}
-          />
-        ))}
-      </View>
+    <View className="pb-3">
+      <SidebarUsageSummary pane={pane} />
+      <ThreadListV2Section
+        label={gt("Environments")}
+        pane={pane}
+        disclosure={{
+          expanded,
+          onToggle: toggle,
+          accessibilityLabel: gt("Environments"),
+          accessibilityHint: expanded ? gt("Collapse section") : gt("Expand section"),
+        }}
+      />
+      {expanded ? (
+        <View className={pane === "sidebar" ? "px-3" : "px-5"}>
+          {ordered.map(({ environmentId: id, entry }) => (
+            <EnvironmentRow
+              key={id}
+              id={id}
+              entry={entry}
+              visible={visible && focused && foreground}
+            />
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -32,6 +32,28 @@ import { createMobilePreferencesState } from "./preferences";
 import { useAtomCommand } from "./use-atom-command";
 import * as MobilePreferences from "../persistence/mobile-preferences";
 
+it("keeps the previous single thread filters on upgrade and reads back multiple selections", () => {
+  const { readThreadListFilters } = MobilePreferences;
+  const before = { environmentId: "mac", projectKey: "repo", sensoneoFilter: "only" };
+  const migrated = readThreadListFilters(before);
+  expect(migrated).toEqual({
+    environmentIds: ["mac"],
+    projectKeys: ["repo"],
+    sensoneoFilter: "only",
+  });
+  expect(readThreadListFilters({ environmentId: null, projectKey: null })).toMatchObject({
+    environmentIds: [],
+    projectKeys: [],
+  });
+  const selected = {
+    ...migrated,
+    environmentIds: ["mac", "linux"],
+    projectKeys: ["repo", "other"],
+  };
+  expect(readThreadListFilters(selected)).toEqual(selected);
+  expect(readThreadListFilters({ ...selected, projectKeys: [null] })).toBeUndefined();
+});
+
 function deferred<A>() {
   let resolve!: (value: A) => void;
   const promise = new Promise<A>((resume) => {

@@ -4,7 +4,8 @@ import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
-import type { EnvironmentId, ProjectId, ThreadId, ThreadIssueLink } from "@t3tools/contracts";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -18,15 +19,14 @@ import {
 } from "./ThreadGitControls";
 import { threadHeaderMenuItems } from "./threadHeaderMenu";
 import { useThreadJiraMenu } from "./useThreadJiraMenu";
+import { useThreadLifecycleMenu } from "./useThreadLifecycleMenu";
 
 export function ThreadHeader(props: {
   readonly title: string;
-  readonly thread?: {
-    readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
-    readonly id: ThreadId;
-    readonly issues?: ReadonlyArray<ThreadIssueLink>;
-  };
+  readonly thread?: EnvironmentThreadShell;
+  /** The thread's lifecycle can change; false while it is still being created. */
+  readonly lifecycleAvailable?: boolean;
+  readonly contextWindow?: ContextWindowSnapshot | null;
   /** Project and machine; a linked ticket takes their place. */
   readonly subtitle: string;
   readonly environmentMark?: ReactNode;
@@ -48,6 +48,10 @@ export function ThreadHeader(props: {
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const jira = useThreadJiraMenu(props.thread ?? null);
+  const lifecycle = useThreadLifecycleMenu(
+    props.lifecycleAvailable && props.thread ? props.thread : null,
+    props.contextWindow ?? null,
+  );
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const menus = [jira.menu, gitMenu, terminalMenu].filter(
     (menu): menu is AppBarMenu => menu !== null,
@@ -55,7 +59,9 @@ export function ThreadHeader(props: {
   const overflow: AppBarMenu = {
     title: gt("More actions"),
     icon: "ellipsis",
+    hideTitle: true,
     items: [
+      ...lifecycle.items,
       ...threadHeaderMenuItems(menus),
       ...(props.hasThreadCwd
         ? [
@@ -83,27 +89,30 @@ export function ThreadHeader(props: {
   };
 
   return (
-    <AppBar
-      title={props.title}
-      subtitleMark={props.environmentMark}
-      subtitle={(Constants.expoConfig?.extra?.iosFork === true
-        ? [props.statusSubtitle, jira.summary ?? props.subtitle, props.origin]
-        : [props.statusSubtitle, jira.menu?.status, props.subtitle, props.origin]
-      )
-        .filter(Boolean)
-        .join(" · ")}
-      onBackToList={goBack}
-      backInSplitView={
-        props.onReturnToThread
-          ? {
-              accessibilityLabel: gt("Return to chat"),
-              icon: "chevron.left",
-              onPress: props.onReturnToThread,
-            }
-          : undefined
-      }
-      menus={[overflow]}
-      hideBottomBorder
-    />
+    <>
+      <AppBar
+        title={props.title}
+        subtitleMark={props.environmentMark}
+        subtitle={(Constants.expoConfig?.extra?.iosFork === true
+          ? [props.statusSubtitle, jira.summary ?? props.subtitle, props.origin]
+          : [props.statusSubtitle, jira.menu?.status, props.subtitle, props.origin]
+        )
+          .filter(Boolean)
+          .join(" · ")}
+        onBackToList={goBack}
+        backInSplitView={
+          props.onReturnToThread
+            ? {
+                accessibilityLabel: gt("Return to chat"),
+                icon: "chevron.left",
+                onPress: props.onReturnToThread,
+              }
+            : undefined
+        }
+        menus={[overflow]}
+        hideBottomBorder
+      />
+      {lifecycle.sheet}
+    </>
   );
 }

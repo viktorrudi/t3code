@@ -37,6 +37,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { cn } from "../../lib/cn";
 import type { MessageResolver } from "../../i18n/messages";
+import { useOpenSettingsAction } from "../layout/workspace/useOpenSettingsAction";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
@@ -97,6 +98,7 @@ function UsageScreen(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const openSettingsAction = useOpenSettingsAction();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({
     ...option,
@@ -246,6 +248,7 @@ function UsageScreen(props: {
   return (
     <SettingsScreen
       title={gt("Usage", { $context: "screen title" })}
+      actions={props.workspace && openSettingsAction ? [openSettingsAction] : undefined}
       menus={showEnvironmentFilter ? [environmentMenu] : undefined}
       workspaceRoot={props.workspace}
     >

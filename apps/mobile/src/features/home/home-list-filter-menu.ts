@@ -1,3 +1,4 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
@@ -28,6 +29,7 @@ export function homeListFilterEnvironments(environments: ReadonlyArray<Workspace
 
 export interface HomeListFilterMenuProject {
   readonly key: string;
+  readonly project?: EnvironmentProject;
   readonly label: string;
 }
 
@@ -35,8 +37,8 @@ export function buildHomeListFilterMenuItems(
   props: {
     readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
     readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
-    readonly selectedEnvironmentId: EnvironmentId | null;
-    readonly selectedProjectKey: string | null;
+    readonly selectedEnvironmentIds: readonly EnvironmentId[];
+    readonly selectedProjectKeys: readonly string[];
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
     readonly onProjectChange: (projectKey: string | null) => void;
   },
@@ -51,13 +53,13 @@ export function buildHomeListFilterMenuItems(
           id: "environment:all",
           title: resolve(msg("All environments")),
           subtitle: resolve(msg("Show threads from every environment")),
-          selected: props.selectedEnvironmentId === null,
+          selected: props.selectedEnvironmentIds.length === 0,
           onPress: () => props.onEnvironmentChange(null),
         },
         ...props.environments.map((environment) => ({
           id: `environment:${environment.environmentId}`,
           title: environment.label,
-          selected: props.selectedEnvironmentId === environment.environmentId,
+          selected: props.selectedEnvironmentIds.includes(environment.environmentId),
           onPress: () => props.onEnvironmentChange(environment.environmentId),
         })),
       ],
@@ -73,13 +75,13 @@ export function buildHomeListFilterMenuItems(
           id: "project:all",
           title: resolve(msg("All projects")),
           subtitle: resolve(msg("Show threads from every project")),
-          selected: props.selectedProjectKey === null,
+          selected: props.selectedProjectKeys.length === 0,
           onPress: () => props.onProjectChange(null),
         },
         ...props.projects.map((project) => ({
           id: `project:${project.key}`,
           title: project.label,
-          selected: props.selectedProjectKey === project.key,
+          selected: props.selectedProjectKeys.includes(project.key),
           onPress: () => props.onProjectChange(project.key),
         })),
       ],

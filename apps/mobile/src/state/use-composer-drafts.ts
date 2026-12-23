@@ -2140,6 +2140,16 @@ const composerDraftAtom = Atom.family((draftKey: string) =>
 );
 const EMPTY_DRAFT_ATOM = Atom.make(EMPTY_DRAFT);
 
+/** Whether a draft holds something to send; remembered model or mode choices alone do not count. */
+export function hasUnsentComposerContent(draft: Pick<ComposerDraft, "text" | "attachments">) {
+  return draft.text.trim().length > 0 || draft.attachments.length > 0;
+}
+
+/** A boolean per draft, so typing re-renders a row only when its indicator appears or leaves. */
+export const composerDraftUnsentAtom = Atom.family((draftKey: string) =>
+  Atom.make((get) => hasUnsentComposerContent(get(composerDraftAtom(draftKey)))),
+);
+
 type ComposerDraftsByKey = Readonly<Record<string, ComposerDraft>>;
 const EMPTY_DRAFTS: ComposerDraftsByKey = {};
 function sameDrafts(a: ComposerDraftsByKey, b: ComposerDraftsByKey): boolean {

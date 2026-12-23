@@ -109,6 +109,8 @@ import {
 } from "./composerSendPresentation";
 import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
+import { ComposerPillRow } from "./ComposerPillRow";
+import { toggleComposerTrigger, type ComposerPillTrigger } from "./composerTriggerPills";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
@@ -148,6 +150,8 @@ export interface ThreadComposerProps {
   readonly selectedThread: EnvironmentThreadShell;
   readonly reportedModelSelection?: ModelSelection | null;
   readonly hasCompactableConversation: boolean;
+  /** Compacts the thread now and leaves the draft alone; absent where it can't. */
+  readonly onCompact?: () => void;
   /** Set while the next send compacts the thread first. */
   readonly compactBeforeSend?: {
     readonly tokens: number;
@@ -474,6 +478,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   );
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
   const isExpanded = isFocused || settingsSheetPresentation.keepsComposerExpanded;
+  // The pills name what `@`, `#` and `$` open in the personal fork.
+  const showsPills =
+    Constants.expoConfig?.extra?.iosFork === true && isExpanded && !isVoiceInputPresented;
+  const toggleTrigger = (character: ComposerPillTrigger) => {
+    const next = toggleComposerTrigger({
+      text: draftMessage,
+      selection: composerMenu.selection,
+      trigger: composerMenu.trigger,
+      character,
+    });
+    composerMenu.onSelectionChange({ start: next.cursor, end: next.cursor });
+    onChangeDraftMessage(next.text);
+  };
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
@@ -804,6 +821,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             label={gt("Model unavailable. Open model settings.")}
             tone="text"
             onPress={openSettings}
+          />
+        ) : null}
+
+        {showsPills ? (
+          <ComposerPillRow
+            disabled={isSubmissionLocked}
+            activeTrigger={
+              composerMenu.trigger ? (draftMessage[composerMenu.trigger.rangeStart] ?? null) : null
+            }
+            onTrigger={toggleTrigger}
+            onCompact={queuedEdit === null ? props.onCompact : undefined}
           />
         ) : null}
 

@@ -160,7 +160,6 @@ export function useThreadGroups() {
     "authority-conflict": gt("Shared groups environments disagree about their authority."),
     "not-configured": gt("Shared groups environment is not configured."),
     permission: gt("Connect to the shared groups environment with permission to read chats."),
-    "read-only": gt("Shared groups are read-only until their environment reconnects."),
   };
   return {
     groups,
@@ -171,7 +170,7 @@ export function useThreadGroups() {
           "Some local groups could not be fully imported. The originals are preserved on this device.",
         )
       : state.error
-        ? notices[state.error as keyof typeof notices]
+        ? (notices[state.error as keyof typeof notices] ?? null)
         : null,
     onRowAction,
     toggle: (id: string) =>

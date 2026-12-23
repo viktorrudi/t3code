@@ -71,10 +71,15 @@ export const IssueSavedView = Schema.Struct({
 export type IssueSavedView = typeof IssueSavedView.Type;
 const isIssueSavedView = Schema.is(IssueSavedView);
 
-const ThreadListFilters = Schema.Struct({
+const LegacyThreadListFilters = Schema.Struct({
   sensoneoFilter: Schema.optional(Schema.Literals(["all", "only", "exclude"])),
   environmentId: Schema.NullOr(EnvironmentId),
   projectKey: Schema.NullOr(Schema.String),
+});
+const ThreadListFilters = Schema.Struct({
+  sensoneoFilter: Schema.optional(Schema.Literals(["all", "only", "exclude"])),
+  environmentIds: Schema.Array(EnvironmentId),
+  projectKeys: Schema.Array(Schema.String),
 });
 export type ThreadListFilters = typeof ThreadListFilters.Type;
 
@@ -130,6 +135,7 @@ const PullRequestActivityVisibility = Schema.Struct({
 });
 export type PullRequestActivityVisibility = typeof PullRequestActivityVisibility.Type;
 
+const isLegacyThreadListFilters = Schema.is(LegacyThreadListFilters);
 const isThreadListFilters = Schema.is(ThreadListFilters);
 const isPullRequestActivityVisibility = Schema.is(PullRequestActivityVisibility);
 const isWorkspaceSelections = Schema.is(WorkspaceSelections);
@@ -200,6 +206,7 @@ export interface Preferences {
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
+  readonly homeDisclosure?: Readonly<Record<string, boolean>>;
   readonly threadListFilters?: ThreadListFilters;
   readonly threadGroups?: ReadonlyArray<ThreadGroup>;
   readonly sharedGroupsMigration?: typeof SharedGroupsMigration.Type;
@@ -252,6 +259,16 @@ export class MobilePreferencesStore extends Context.Service<
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
+export function readThreadListFilters(value: unknown): ThreadListFilters | undefined {
+  if (isThreadListFilters(value)) return value;
+  if (!isLegacyThreadListFilters(value)) return undefined;
+  return {
+    sensoneoFilter: value.sensoneoFilter,
+    environmentIds: value.environmentId === null ? [] : [value.environmentId],
+    projectKeys: value.projectKey === null ? [] : [value.projectKey],
+  };
+}
+
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
     navigationTabOrder?: readonly string[];
@@ -291,6 +308,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
+    homeDisclosure?: Readonly<Record<string, boolean>>;
     threadListFilters?: ThreadListFilters;
     threadGroups?: ReadonlyArray<ThreadGroup>;
     sharedGroupsMigration?: typeof SharedGroupsMigration.Type;
@@ -452,9 +470,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
   }
-  if (isThreadListFilters(parsed.threadListFilters)) {
-    preferences.threadListFilters = parsed.threadListFilters;
-  }
+  if (isGroupCollapse(parsed.homeDisclosure)) preferences.homeDisclosure = parsed.homeDisclosure;
+  const filters = readThreadListFilters(parsed.threadListFilters);
+  if (filters) preferences.threadListFilters = filters;
   if (isSharedGroupsMigration(parsed.sharedGroupsMigration))
     preferences.sharedGroupsMigration = parsed.sharedGroupsMigration;
   if (isGroupCollapse(parsed.threadGroupCollapsedById))

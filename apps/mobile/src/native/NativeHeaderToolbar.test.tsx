@@ -125,12 +125,17 @@ it.each(["left", "right", "bottom"] as const)(
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     root = createRoot(document.createElement("div"));
     const onPress = vi.fn();
-    const render = (path: string) =>
+    const render = (path: string, reordered = false) =>
       act(() =>
         root!.render(
           <NativeHeaderToolbar placement={placement}>
             <NativeHeaderToolbar.Button label="Open" onPress={() => onPress("button", path)} />
             <NativeHeaderToolbar.Menu title="File">
+              {reordered ? (
+                <NativeHeaderToolbar.MenuAction key="new" onPress={() => onPress("new")}>
+                  Snooze
+                </NativeHeaderToolbar.MenuAction>
+              ) : null}
               <NativeHeaderToolbar.MenuAction onPress={() => onPress("menu", path)}>
                 Open
               </NativeHeaderToolbar.MenuAction>
@@ -180,6 +185,11 @@ it.each(["left", "right", "bottom"] as const)(
       ["menu", "second/guide.pdf"],
       ["nested", "second/guide.pdf"],
     ]);
+
+    onPress.mockClear();
+    render("second/guide.pdf", true);
+    action.onPress?.();
+    expect(onPress).not.toHaveBeenCalledWith("new");
   },
 );
 

@@ -673,6 +673,14 @@
       "types": "./src/environmentHistory.ts",
       "default": "./src/environmentHistory.ts"
     },
+    "./memory": {
+      "types": "./src/memory.ts",
+      "default": "./src/memory.ts"
+    },
+    "./memory-sync": {
+      "types": "./src/memorySync.ts",
+      "default": "./src/memorySync.ts"
+    },
     "./sensoneo-filter": {
       "types": "./src/sensoneoFilter.ts",
       "default": "./src/sensoneoFilter.ts"

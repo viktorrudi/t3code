@@ -349,6 +349,13 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsUsage"),
       },
       {
+        key: "memory",
+        kind: "action",
+        title: gt("Memory", { $context: "command, opens saved decisions and suggestions" }),
+        searchTerms: ["decisions", "suggestions", "notes", "remember"],
+        run: () => selectTab("memory"),
+      },
+      {
         key: "archive",
         kind: "action",
         title: gt("Archived threads"),

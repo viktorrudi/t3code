@@ -1,7 +1,20 @@
 import { msg } from "gt-react-native";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
+export const NAVIGATION_TAB_ORDER = [
+  "threads",
+  "pullRequests",
+  "issues",
+  "usage",
+  "memory",
+] as const;
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number];
+
+/** One page rather than a searchable list beside a detail column. */
+export type NavigationPageTab = Extract<NavigationTab, "usage" | "memory">;
+
+export function isNavigationPageTab(tab: unknown): tab is NavigationPageTab {
+  return tab === "usage" || tab === "memory";
+}
 
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
 export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
@@ -30,6 +43,7 @@ export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string>> = {
   pullRequests: msg("Pulls", { $context: "navigation tab, pull requests" }),
   issues: msg("Issues", { $context: "navigation tab, issues from an issue tracker" }),
   usage: msg("Usage", { $context: "navigation tab, provider usage limits" }),
+  memory: msg("Memory", { $context: "navigation tab, saved decisions and suggestions" }),
 };
 
 function isNavigationTab(value: unknown): value is NavigationTab {

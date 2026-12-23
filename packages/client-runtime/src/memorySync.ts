@@ -4,6 +4,29 @@ type Health = Pick<
   MemorySnapshot,
   "machine" | "available" | "unconfigured" | "contentRevision" | "sync" | "invalid"
 >;
+export function selectMemoryHost<
+  T extends {
+    readonly writable: boolean;
+    readonly failed: boolean;
+    readonly status: Health | null;
+  },
+>(hosts: readonly T[], previous?: T) {
+  const ready = hosts.filter((host) => !host.failed && host.status);
+  const usable = ready.filter(
+    (host) => host.status?.available && host.status.sync?.blocked == null,
+  );
+  const preferred = usable.find((host) => host === previous);
+  return (
+    (preferred?.writable ? preferred : undefined) ??
+    usable.find((host) => host.writable) ??
+    preferred ??
+    usable[0] ??
+    ready.find((host) => host.status?.available) ??
+    ready.find((host) => !host.status?.unconfigured) ??
+    ready[0]
+  );
+}
+
 export type SyncProblem =
   | "blocked"
   | "unavailable"

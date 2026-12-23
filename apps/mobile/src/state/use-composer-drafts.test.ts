@@ -221,6 +221,7 @@ import {
   stickyComposerModelSelectionAtom,
   undoComposerDraftMergeState,
   updateComposerDraftSettings,
+  composerDraftUnsentAtom,
 } from "./use-composer-drafts";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 
@@ -2819,4 +2820,18 @@ describe("mobile composer drafts", () => {
     });
     expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
   });
+});
+
+it("marks a thread as drafted only while its composer holds something to send", () => {
+  const key = "environment:drafted-thread";
+  const unsent = () => appAtomRegistry.get(composerDraftUnsentAtom(key));
+  onTestFinished(() => appAtomRegistry.set(composerDraftsAtom, {}));
+  expect(unsent()).toBe(false);
+  updateComposerDraftSettings(key, { runtimeMode: "approval-required" });
+  setComposerDraftText(key, "  ");
+  expect(unsent()).toBe(false);
+  setComposerDraftText(key, "Unsent");
+  expect(unsent()).toBe(true);
+  setComposerDraftText(key, "");
+  expect(unsent()).toBe(false);
 });
