@@ -22,6 +22,7 @@ interface NativeProps {
   readonly ref?: Ref<unknown>;
   readonly controlledDocumentJson: string;
   readonly onComposerChange: (event: { readonly nativeEvent: NativeEvent }) => void;
+  readonly onComposerSelectionChange: (event: { readonly nativeEvent: NativeEvent }) => void;
 }
 
 // Mirrors the iOS editor's revision and reset bookkeeping (T3ComposerEditorView.setControlledDocumentJson).
@@ -208,13 +209,15 @@ it("keeps a pending event from the previous native editor out of the selected dr
   setComposerDraftText(second, "Draft B");
   const root = createRoot(document.createElement("div"));
   await using _root = { [Symbol.asyncDispose]: async () => act(() => root.unmount()) };
+  const editor = createRef<ComposerEditorHandle>();
   const renderDraft = (draftKey: string) =>
     root.render(
       <RegistryContext.Provider value={appAtomRegistry}>
-        <ThreadComposer draftKey={draftKey} />
+        <ThreadComposer draftKey={draftKey} editorRef={editor} />
       </RegistryContext.Provider>,
     );
   await act(async () => renderDraft(first));
+  const flushPrevious = editor.current!.flushPendingInput;
   const deliverPendingEvent = native.deliver!;
   const pending = { eventCount: native.eventCount + 1, resetGeneration: native.resetGeneration };
   const mounts = native.mounts;
@@ -230,7 +233,45 @@ it("keeps a pending event from the previous native editor out of the selected dr
   );
   expect(getComposerDraftSnapshot(second).text).toBe("Draft B");
   expect(native.text).toBe("Draft B");
+
+  // A pending send in A can read the reused native view after it has switched to B.
+  const typing = pend("Draft B edited");
+  await act(async () => flushPrevious());
+  expect(getComposerDraftSnapshot(first).text).toBe("Draft A");
+  await act(async () => native.deliver!(typing));
+  expect(getComposerDraftSnapshot(second).text).toBe("Draft B edited");
 });
+
+it.each(["host-a:other", "host-b:same"])(
+  "keeps focus and typing isolated after remounting the composer for %s",
+  async (destination) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const source = "host-a:same";
+    const root = createRoot(document.createElement("div"));
+    await using _root = { [Symbol.asyncDispose]: async () => act(() => root.unmount()) };
+    const open = (draftKey: string) =>
+      act(async () =>
+        root.render(
+          <RegistryContext.Provider value={appAtomRegistry}>
+            <ThreadComposer key={draftKey} draftKey={draftKey} />
+          </RegistryContext.Provider>,
+        ),
+      );
+
+    await open(source);
+    await act(async () => emit("private draft"));
+    const oldSelection = pend("private draft");
+    await open(destination);
+    expect(native.text).toBe("");
+    await act(async () => native.props!.onComposerSelectionChange({ nativeEvent: oldSelection }));
+    expect(getComposerDraftSnapshot(destination).text).toBe("");
+    await act(async () => emit("other message"));
+    await open(source);
+    expect(native.text).toBe("private draft");
+    await open(destination);
+    expect(native.text).toBe("other message");
+  },
+);
 
 async function renderFlushableComposer() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

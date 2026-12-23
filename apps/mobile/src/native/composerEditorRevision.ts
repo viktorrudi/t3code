@@ -18,8 +18,8 @@ export function acknowledgeComposerNativeEvent(
   if (
     !Number.isSafeInteger(incomingEventCount) ||
     incomingEventCount <= mostRecentEventCount ||
-    // Events from before the editor applied a parent reset describe text the parent replaced.
-    incomingResetGeneration < resetGeneration
+    // A delayed event can belong to a previous draft, or a pending flush can read the next one.
+    incomingResetGeneration !== resetGeneration
   ) {
     return null;
   }

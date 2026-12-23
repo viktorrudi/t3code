@@ -133,9 +133,12 @@ export function useComposerDraftResetGeneration(draftKey: string | null): () => 
   const atom = draftKey === null ? NO_COMPOSER_DRAFT_RESET_ATOM : composerDraftResetAtom(draftKey);
   // Subscribing re-renders the editor so it sends the reset even when the text did not change.
   useAtomValue(atom);
-  // The editor stays mounted across drafts (remounting drops the keyboard), so a switch takes a
-  // fresh generation; the selected draft's own, possibly older, stamp would move it backwards.
-  const [selected, setSelected] = useState({ draftKey, generation: 0 });
+  // A remount can inherit native text and pending selection events from the previous editor.
+  // Both mounting and switching in place need a newer stamp, even for an untouched draft.
+  const [selected, setSelected] = useState(() => ({
+    draftKey,
+    generation: nextComposerDraftReset(),
+  }));
   if (selected.draftKey !== draftKey) {
     setSelected({ draftKey, generation: nextComposerDraftReset() });
   }
