@@ -642,15 +642,16 @@ export function useThreadComposerState(input: {
       return null;
     }
 
-    const editKey = scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id);
-    if (getQueuedRunEdit(editKey) !== null) {
+    const threadKey = scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id);
+    // The edit may have ended while iOS flushed input. Never send the draft it uncovered.
+    if (getQueuedRunEdit(threadKey) !== queuedRunEdit) return null;
+    if (queuedRunEdit !== null) {
       await saveQueuedRunEdit();
       return null;
     }
 
     // Until a side chat start settles, its draft may be only partly back in the composer.
     if (startingSideChatRef.current) return null;
-    const threadKey = scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id);
     const draft = getComposerDraftSnapshot(threadKey);
     if (appAtomRegistry.get(composerContextImportsAtom)[threadKey]) return null;
     const thread = selectedThreadShell;

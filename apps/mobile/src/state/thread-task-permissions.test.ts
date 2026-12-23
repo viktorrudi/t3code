@@ -32,6 +32,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   grantedEnvironments: new Set<string>(),
+  queuedEdit: null as { runId: RunId } | null,
   connectionState: "connected",
   draft: {
     text: "Keep my draft",
@@ -136,9 +137,10 @@ vi.mock("../lib/composerAttachmentPreviewRetention", () => ({
     };
   },
 }));
-vi.mock("./queued-run-edit", () => ({
-  useQueuedRunEdit: () => null,
-  getQueuedRunEdit: () => null,
+vi.mock("./queued-run-edit", async () => ({
+  queuedEditDraftKey: (await import("./queued-edit-draft-key")).queuedEditDraftKey,
+  useQueuedRunEdit: () => state.queuedEdit,
+  getQueuedRunEdit: () => state.queuedEdit,
 }));
 vi.mock("./preferences", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
@@ -251,6 +253,7 @@ import { questionAttachmentDraftKey } from "./question-attachments";
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
 beforeEach(() => {
+  state.queuedEdit = null;
   state.grantedEnvironments = new Set(["primary"]);
   state.connectionState = "connected";
   state.draft = {
@@ -288,6 +291,18 @@ beforeEach(() => {
 });
 
 describe("mobile task permissions", () => {
+  it("does not send the parked draft if a queued edit ends during the input flush", async () => {
+    state.grantedEnvironments.add("secondary");
+    state.queuedEdit = { runId: RunId.make("queued") };
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+
+    state.queuedEdit = null;
+    expect(await composer.onSendMessage()).toBeNull();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(state.clearDraft).not.toHaveBeenCalled();
+    expect(state.draft.text).toBe("Keep my draft");
+  });
+
   it("consumes an approval reply without queueing a parent message", async () => {
     state.grantedEnvironments.add("secondary");
     const composer = useThreadComposerState(NO_SIDE_CHATS);
