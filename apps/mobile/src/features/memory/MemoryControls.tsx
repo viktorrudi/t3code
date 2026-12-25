@@ -131,7 +131,7 @@ export function RuleBudget(props: {
       </Text>
       {over ? (
         <Text textRole="caption" className="text-warning-foreground">
-          {gt("Agents may miss some of this many rules. Retire some or turn them into notes.")}
+          {gt("With this many rules, agents may miss some. Retire some or turn them into notes.")}
         </Text>
       ) : null}
     </View>

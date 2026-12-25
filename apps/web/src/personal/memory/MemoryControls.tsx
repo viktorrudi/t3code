@@ -111,7 +111,7 @@ export function RuleBudget({
       </span>
       {used > total && (
         <span className="text-warning-foreground">
-          {gt("Agents may miss some of this many rules. Retire some or turn them into notes.")}
+          {gt("With this many rules, agents may miss some. Retire some or turn them into notes.")}
         </span>
       )}
     </div>

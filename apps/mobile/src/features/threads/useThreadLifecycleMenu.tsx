@@ -147,7 +147,14 @@ export function useThreadLifecycleMenu(
     const settled = await settleThread(thread);
     // A queued settle leaves the thread running, and a split view already shows the list.
     if (!settled || queuesSettle || thread.queuedSettlement != null || layout.usesSplitView) return;
-    if (navigation.isFocused()) navigation.dispatch(StackActions.popTo("Home"));
+    if (!navigation.isFocused()) return;
+    // A thread link can reuse this page for another thread while the settle is in flight.
+    const state = navigation.getState();
+    const shown = state?.routes[state.index]?.params as
+      | ReactNavigation.RootParamList["Thread"]
+      | undefined;
+    if (shown?.environmentId === environmentId && shown?.threadId === thread.id)
+      navigation.dispatch(StackActions.popTo("Home"));
   };
   const items = threadLifecycleMenuItems(
     {

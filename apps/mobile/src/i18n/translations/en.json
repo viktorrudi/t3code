@@ -2565,7 +2565,7 @@
   "4af8c6ef39e00592": "Make pane narrower",
   "54940a3e03ca7fc7": "{width} points wide",
   "1285cbdab67ce391": "{project}: {used} of {total} rule bytes",
-  "fdb06fe84f557f15": "Agents may miss some of this many rules. Retire some or turn them into notes.",
+  "df9d5605c6548c3e": "With this many rules, agents may miss some. Retire some or turn them into notes.",
   "52adbc863aeb5e59": "Failed to copy",
   "850175240f061349": "Copy debug prompt",
   "be8125f315f9b3ef": "Paste it into a chat to have an agent repair memory sync.",

@@ -12337,7 +12337,7 @@
   "48cbd77fffac4713": "Work",
   "fc376e6cde4012a9": "Rule",
   "1285cbdab67ce391": "{project}: {used} of {total} rule bytes",
-  "fdb06fe84f557f15": "Agents may miss some of this many rules. Retire some or turn them into notes.",
+  "df9d5605c6548c3e": "With this many rules, agents may miss some. Retire some or turn them into notes.",
   "b9e4cc9f654f85fd": "Edit memory",
   "f8b848d0a0665fbd": "New memory",
   "4175f7d93c50b6eb": "Memory changed. Review the latest version before trying again.",
