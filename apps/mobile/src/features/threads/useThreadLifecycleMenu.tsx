@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -21,6 +22,7 @@ import { jiraThreadAnnotationsAtom } from "../../state/jira";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useEnvironmentScope } from "../../state/session";
 import { useThreadListActions } from "../home/useThreadListActions";
+import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { promptJiraSnooze } from "./prompt-jira-snooze";
@@ -39,6 +41,8 @@ export function useThreadLifecycleMenu(
   const m = useMessages();
   const nowMs = useNowMinuteMs();
   const now = new Date(nowMs).toISOString();
+  const navigation = useNavigation();
+  const { layout } = useAdaptiveWorkspaceLayout();
   const barOverlap = useBarOverlap();
   const threadKey = thread ? scopedThreadKey(thread.environmentId, thread.id) : null;
   const [customSnoozeKey, setCustomSnoozeKey] = useState<string | null>(null);
@@ -136,6 +140,15 @@ export function useThreadLifecycleMenu(
         ]
       : []),
   ];
+  const queuesSettle =
+    config.environment.capabilities.threadQueuedSettlement === true &&
+    threadNeedsQueuedSettlement(thread);
+  const settle = async () => {
+    const settled = await settleThread(thread);
+    // A queued settle leaves the thread running, and a split view already shows the list.
+    if (!settled || queuesSettle || thread.queuedSettlement != null || layout.usesSplitView) return;
+    if (navigation.isFocused()) navigation.dispatch(StackActions.popTo("Home"));
+  };
   const items = threadLifecycleMenuItems(
     {
       settled: thread.settledOverride === "settled",
@@ -143,12 +156,11 @@ export function useThreadLifecycleMenu(
       settleLabel:
         thread.queuedSettlement != null
           ? gt("Cancel queued settle")
-          : config.environment.capabilities.threadQueuedSettlement === true &&
-              threadNeedsQueuedSettlement(thread)
+          : queuesSettle
             ? gt("Queue settle")
             : gt("Settle", { $context: "verb, thread action" }),
       snoozeChoices: canSnooze(thread, { now }) ? snoozeChoices() : null,
-      onSettle: () => void settleThread(thread),
+      onSettle: () => void settle(),
       onUnsettle: () => void unsettleThread(thread),
       onWake: () => void unsnoozeThread(thread),
     },
