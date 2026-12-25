@@ -1,4 +1,4 @@
-import { MEMORY_RULE_BUDGET_BYTES, type MemoryEntry, type MemoryProject } from "@t3tools/contracts";
+import type { MemoryEntry, MemoryProject } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   memoryDate,
@@ -37,11 +37,10 @@ describe("memory review", () => {
     expect(bindingFor(projects, "Other")).toBeUndefined();
   });
 
-  it("shows the tightest affected session for shared rules, including inherited UTF-8 bytes", () => {
+  it("shows the fullest affected session for shared rules, including inherited UTF-8 bytes", () => {
     const pending = { ...rule, location: "inbox", target: "work/team", status: "pending" } as const;
     const snapshot = {
       projects,
-      ruleBudgetBytes: MEMORY_RULE_BUDGET_BYTES,
       entries: [
         rule,
         { ...rule, location: "work/_all", why: "why" },
@@ -64,12 +63,10 @@ describe("memory review", () => {
     expect(scopeFor({ ...rule, location: "inbox" })).toBeUndefined();
     expect(ruleBudget(snapshot, "personal/_all")).toMatchObject({
       scope: "work/team",
-      remaining: MEMORY_RULE_BUDGET_BYTES - 10,
+      used: 10,
     });
-    expect(ruleBudget(snapshot, "personal/app")?.remaining).toBe(MEMORY_RULE_BUDGET_BYTES - 5);
-    expect(ruleBudget({ ...snapshot, projects: [] }, "work/_all")?.remaining).toBe(
-      MEMORY_RULE_BUDGET_BYTES - 8,
-    );
+    expect(ruleBudget(snapshot, "personal/app")?.used).toBe(5);
+    expect(ruleBudget({ ...snapshot, projects: [] }, "work/_all")?.used).toBe(8);
   });
 
   it("counts calendar days across month boundaries and preserves the exact date", () => {

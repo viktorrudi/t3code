@@ -42,9 +42,7 @@ import {
   serializeProjects,
 } from "./memoryFiles.ts";
 import {
-  budgetAfter,
   memoryInstructionText,
-  overBudget,
   resolveMemoryProject,
   scopeLabel,
   sessionEntries,
@@ -315,27 +313,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => new MemoryError({ reason: "notFound" })),
     );
 
-  const checkBudget = Effect.fn("MemoryStore.checkBudget")(function* (
-    loaded: LoadedStore,
-    before: MemoryEntry | undefined,
-    after: MemoryEntry,
-  ) {
-    if (after.kind !== "rule" || after.status !== "active" || after.location === "inbox") return;
-    const without = loaded.entries.filter((entry) => entry.id !== after.id);
-    const next = budgetAfter([...without, after], loaded.projects, after.location);
-    const previous = budgetAfter(
-      before === undefined ? without : loaded.entries,
-      loaded.projects,
-      after.location,
-    );
-    if (overBudget(next.bytes) && next.bytes > previous.bytes) {
-      return yield* new MemoryError({
-        reason: "budget",
-        detail: `Rules for ${next.label} would use ${next.bytes} of ${MEMORY_RULE_BUDGET_BYTES} bytes. Make one a note or retire one first.`,
-      });
-    }
-  });
-
   const projectForScope = (loaded: LoadedStore, scope: MemoryScope) => {
     const [domain, folder] = scope.split("/");
     if (folder === "_all") return Effect.void;
@@ -378,7 +355,6 @@ const make = Effect.gen(function* () {
           ...(edit.text === undefined ? {} : { text: edit.text }),
           updated: date,
         };
-        yield* checkBudget(loaded, undefined, accepted);
         return yield* putEntry(loaded, entry, accepted);
       }
       case "dismiss":
@@ -401,7 +377,6 @@ const make = Effect.gen(function* () {
           created: date,
           updated: date,
         };
-        yield* checkBudget(loaded, undefined, created);
         return yield* putEntry(loaded, undefined, created);
       }
       case "update": {
@@ -435,7 +410,6 @@ const make = Effect.gen(function* () {
               : { location: edit.scope }),
           updated: date,
         };
-        yield* checkBudget(loaded, entry, updated);
         return yield* putEntry(loaded, entry, updated);
       }
       case "bindProject": {

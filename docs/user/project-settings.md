@@ -314,7 +314,9 @@ of sessions until you approve them. You can edit, move, retire or restore a deci
 Personal rules for all projects also apply at work. Work rules stay in work projects.
 An unbound project gets only personal rules for all projects. Its suggestions need a
 destination before you can approve them. Choose **Personal** or **Work** when binding the
-project. If the combined rules exceed the 3 KB limit, shorten one or change it to a note.
+project. You can save any number of rules, but agents follow a short list more reliably.
+Memory warns you when one project's combined rules pass 16,000 bytes. Retire some or change
+them to notes.
 
 On a phone, swipe right to save a note or left to dismiss a suggestion. You can undo a
 dismissal from the confirmation. Open the card’s **⋯** menu for all actions, including

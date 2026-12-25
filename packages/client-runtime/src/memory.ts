@@ -72,11 +72,8 @@ export function filterByScope(
   );
 }
 
-// A global rule must fit even in the project with the least room left.
-export function ruleBudget(
-  snapshot: Pick<MemorySnapshot, "entries" | "projects" | "ruleBudgetBytes">,
-  scope: string,
-) {
+/** The session that receives the most rule bytes among those a rule in `scope` reaches. */
+export function ruleBudget(snapshot: Pick<MemorySnapshot, "entries" | "projects">, scope: string) {
   const sessions = [
     { scope: "personal/_all", scopes: memoryScopesFor(null) },
     { scope: "work/_all", scopes: ["personal/_all", "work/_all"] },
@@ -88,9 +85,9 @@ export function ruleBudget(
   const candidates = sessions.filter((session) => !scope || session.scopes.includes(scope));
   const totals = candidates.map((session) => ({
     ...session,
-    remaining: snapshot.ruleBudgetBytes - memoryRuleBytesFor(snapshot.entries, session.scopes),
+    used: memoryRuleBytesFor(snapshot.entries, session.scopes),
   }));
-  return totals.sort((left, right) => left.remaining - right.remaining)[0];
+  return totals.sort((left, right) => right.used - left.used)[0];
 }
 
 export const SWIPE_COMMIT_DISTANCE = 96;

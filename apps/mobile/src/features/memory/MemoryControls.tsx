@@ -1,5 +1,5 @@
 import type { MemorySnapshot } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useLocale } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
@@ -107,29 +107,31 @@ export function RuleBudget(props: {
   readonly scope: string;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const budget = ruleBudget(props.snapshot, props.scope);
   if (!budget) return null;
   const total = props.snapshot.ruleBudgetBytes;
-  const { remaining } = budget;
-  const full = remaining <= 0;
-  const used = total > 0 ? Math.min(1, Math.max(0, (total - remaining) / total)) : 1;
-  const tightest = props.scopes.find((item) => item.value === budget.scope)?.label;
+  const { used } = budget;
+  const over = used > total;
+  const filled = total > 0 ? Math.min(1, used / total) : 1;
   return (
     <View accessible className="gap-1.5">
       <View className="h-1 overflow-hidden rounded-full bg-subtle-strong">
         <View
-          className={cn("h-full rounded-full", full ? "bg-warning-foreground" : "bg-primary")}
-          style={{ width: `${used * 100}%` }}
+          className={cn("h-full rounded-full", over ? "bg-warning-foreground" : "bg-primary")}
+          style={{ width: `${filled * 100}%` }}
         />
       </View>
       <Text textRole="caption" className="text-foreground-muted">
-        {[gt("{remaining} of {total} rule bytes left", { remaining, total }), tightest]
-          .filter(Boolean)
-          .join(" · ")}
+        {gt("{project}: {used} of {total} rule bytes", {
+          project: props.scopes.find((item) => item.value === budget.scope)?.label ?? budget.scope,
+          used: used.toLocaleString(locale),
+          total: total.toLocaleString(locale),
+        })}
       </Text>
-      {full ? (
+      {over ? (
         <Text textRole="caption" className="text-warning-foreground">
-          {gt("Retire a rule or turn it into a note to make room.")}
+          {gt("Agents may miss some of this many rules. Retire some or turn them into notes.")}
         </Text>
       ) : null}
     </View>

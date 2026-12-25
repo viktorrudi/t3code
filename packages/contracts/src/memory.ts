@@ -3,8 +3,8 @@ import * as Schema from "effect/Schema";
 import { ScopedThreadRef } from "./environment.ts";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-/** Rules every session gets for one T3 project, before the store asks for a replacement. */
-export const MEMORY_RULE_BUDGET_BYTES = 3000;
+/** Rule bytes one session can receive before clients warn that agents may miss some. Never blocks. */
+export const MEMORY_RULE_BUDGET_BYTES = 16_000;
 
 export const MemoryDomain = Schema.Literals(["personal", "work"]);
 export type MemoryDomain = typeof MemoryDomain.Type;
@@ -177,6 +177,7 @@ export class MemoryError extends Schema.TaggedError<MemoryError>()("MemoryError"
         return "That memory no longer exists.";
       case "invalid":
         return "That memory change is not valid.";
+      // Only servers that still enforce the budget send this.
       case "budget":
         return "Rules for this project are over budget. Turn a rule into a note or retire one first.";
       case "storage":

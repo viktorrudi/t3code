@@ -1,6 +1,4 @@
 import {
-  MEMORY_RULE_BUDGET_BYTES,
-  memoryRuleBytesFor,
   memoryScopesFor,
   type MemoryEntry,
   type MemoryProject,
@@ -68,37 +66,6 @@ export const sessionEntries = (
         appliesTo(entry.providers, filter.providers),
     ),
   }));
-
-/** Every scope combination a change to `scope` affects, with its rule bytes after the change. */
-export const budgetAfter = (
-  entries: ReadonlyArray<MemoryEntry>,
-  projects: ReadonlyArray<MemoryProject>,
-  scope: MemoryScope,
-): { readonly bytes: number; readonly label: string } => {
-  const [domain, folder] = scope.split("/");
-  const affected: ReadonlyArray<MemoryProject | null> =
-    folder === "_all"
-      ? [
-          ...(domain === "personal" ? [null] : []),
-          ...projects.filter((project) => domain === "personal" || project.domain === domain),
-        ]
-      : projects.filter((project) => project.slug === folder && project.domain === domain);
-  if (scope === "work/_all" && affected.length === 0) {
-    return {
-      bytes: memoryRuleBytesFor(entries, ["personal/_all", "work/_all"]),
-      label: "All work projects",
-    };
-  }
-  const combinations = affected.length === 0 ? [null] : affected;
-  return combinations
-    .map((project) => ({
-      bytes: memoryRuleBytesFor(entries, memoryScopesFor(project)),
-      label: project?.title ?? "All projects",
-    }))
-    .reduce((worst, next) => (next.bytes > worst.bytes ? next : worst));
-};
-
-export const overBudget = (bytes: number) => bytes > MEMORY_RULE_BUDGET_BYTES;
 
 /** The rules block a session receives, or null when it has nothing to say. */
 export const memoryInstructionText = (input: {

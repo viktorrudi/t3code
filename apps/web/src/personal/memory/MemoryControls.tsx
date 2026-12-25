@@ -1,6 +1,6 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { MemoryProject, MemorySnapshot } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { BriefcaseBusinessIcon, FolderIcon, GlobeIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -94,28 +94,24 @@ export function RuleBudget({
   scopes: readonly Choice[];
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const budget = ruleBudget(snapshot, scope);
   if (!budget) return null;
-  const { remaining } = budget;
+  const { used } = budget;
+  const total = snapshot.ruleBudgetBytes;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <meter
-        aria-label={gt("Rule")}
-        className="h-2 w-24"
-        min={0}
-        max={snapshot.ruleBudgetBytes}
-        value={snapshot.ruleBudgetBytes - remaining}
-      />
+      <meter aria-label={gt("Rule")} className="h-2 w-24" min={0} max={total} value={used} />
       <span className="wrap-anywhere">
-        {gt("{remaining} of {total} rule bytes left", {
-          remaining,
-          total: snapshot.ruleBudgetBytes,
-        })}{" "}
-        · {scopes.find((item) => item.value === budget.scope)?.label}
+        {gt("{project}: {used} of {total} rule bytes", {
+          project: scopes.find((item) => item.value === budget.scope)?.label ?? budget.scope,
+          used: used.toLocaleString(locale),
+          total: total.toLocaleString(locale),
+        })}
       </span>
-      {remaining <= 0 && (
+      {used > total && (
         <span className="text-warning-foreground">
-          {gt("Retire a rule or turn it into a note to make room.")}
+          {gt("Agents may miss some of this many rules. Retire some or turn them into notes.")}
         </span>
       )}
     </div>

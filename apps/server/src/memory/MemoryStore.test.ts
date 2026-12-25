@@ -23,7 +23,7 @@ const environment = Layer.mock(ServerEnvironment.ServerEnvironment)({
 });
 
 it.live(
-  "keeps suggestions out of sessions until approved, checks revisions and budgets, and moves files on reclassification",
+  "keeps suggestions out of sessions until approved, checks revisions, keeps every rule past the budget, and moves files on reclassification",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -115,21 +115,24 @@ it.live(
           expect(yield* store.instructionsFor({ ...session, provider })).toBe(approved);
         }
         expect(yield* store.instructionsFor({ ...session, repositoryKey: null })).toBeNull();
-        expect(
-          (yield* store
-            .edit({
-              expectedRevision: active.revision,
-              edit: {
-                type: "create",
-                kind: "rule",
-                scope: "personal/_all",
-                text: "界".repeat(1000),
-              },
-            })
-            .pipe(Effect.flip)).reason,
-        ).toBe("budget");
+        let crowded = active;
+        for (let index = 0; index < 6; index++) {
+          crowded = yield* store.edit({
+            expectedRevision: crowded.revision,
+            edit: {
+              type: "create",
+              kind: "rule",
+              scope: "work/app",
+              text: index + "界".repeat(999),
+            },
+          });
+        }
+        const full = yield* store.instructionsFor(session);
+        expect(new TextEncoder().encode(full ?? "").length).toBeGreaterThan(
+          crowded.ruleBudgetBytes,
+        );
         const note = yield* store.edit({
-          expectedRevision: active.revision,
+          expectedRevision: crowded.revision,
           edit: { type: "update", id, scope: "work/_all", kind: "note" },
         });
         expect(yield* fs.exists(root + "/work/app/" + id + ".md")).toBe(false);

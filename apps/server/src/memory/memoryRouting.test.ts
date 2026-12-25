@@ -1,12 +1,7 @@
 import type { MemoryEntry, MemoryProject } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  budgetAfter,
-  memoryInstructionText,
-  resolveMemoryProject,
-  sessionEntries,
-} from "./memoryRouting.ts";
+import { memoryInstructionText, resolveMemoryProject, sessionEntries } from "./memoryRouting.ts";
 
 const projects: ReadonlyArray<MemoryProject> = [
   {
@@ -87,25 +82,6 @@ describe("sessionEntries", () => {
       "Work everywhere",
       "Sensoneo only",
     ]);
-  });
-});
-
-describe("budgetAfter", () => {
-  it("counts a personal-wide rule against every project and an unbound session", () => {
-    const entries = [
-      entry("personal/_all", "x".repeat(1000)),
-      entry("work/sensoneo-frontend", "y".repeat(1500)),
-      entry("personal/t3code", "z".repeat(200)),
-    ];
-    expect(budgetAfter([entry("work/_all", "界")], [], "work/_all").bytes).toBe(3);
-    expect(budgetAfter(entries, projects, "personal/_all")).toEqual({
-      bytes: 2500,
-      label: "Sensoneo",
-    });
-    expect(budgetAfter(entries, projects, "personal/t3code")).toEqual({
-      bytes: 1200,
-      label: "T3 Code",
-    });
   });
 });
 
